@@ -3,7 +3,7 @@
 //| Minimal Visual Strategy Tester for CBoxTrader v7                 |
 //+------------------------------------------------------------------+
 #property strict
-#property version "7.00"
+#property version "7.01"
 
 #include <BoxTrader\CBoxTrader_v07.mqh>
 
@@ -32,10 +32,9 @@ input double InpLot                  = 0.05;
 input double InpLotSlope             = 1.0;
 input string InpOpeningFiltersNames  = "";
 input string InpClosingFiltersNames  = "";
-input int    InpFirstStartPoints     = 100;
-input int    InpBoxHeight            = 600;
+input int    InpNoisePoints         = 100;
+input int    InpMovementPoints       = 600;
 input int    InpNumberOfPositions    = 4;
-input bool   InpBoundaryIncluded     = true;
 input double InpPositionsDistanceSlope = 1.0;
 
 input group "=== Box Exit Settings ==="
@@ -44,7 +43,7 @@ input double InpBoxStopLost           = 2.0;
 input double InpBoxTargetProfit       = 10.0;
 
 input group "=== Indicator Settings ==="
-input bool   Show_Trading_Session     = true;
+
 
 //+------------------------------------------------------------------+
 //| Constants                                                        |
@@ -55,10 +54,15 @@ input bool   Show_Trading_Session     = true;
 #define BUTTON_PROFIT        "CBT_TEST_PROFIT"
 #define BUTTON_BOUNDARY_EXIT "CBT_TEST_BOUNDARY_EXIT"
 
-#define KEY_B 66
-#define KEY_V 86
-#define KEY_N 78
-#define KEY_M 77
+//--- Arrow keys place a box in the selected levels mode, or close the
+//--- active box when it already runs in that mode. Letters switch the
+//--- exit mode.
+#define KEY_MODE_0      39   // VK_RIGHT arrow key
+#define KEY_MODE_1      38   // VK_UP arrow key
+#define KEY_MODE_2      40   // VK_DOWN arrow key
+#define KEY_STOP_LOST   83   // 'S'
+#define KEY_PROFIT      80   // 'P'
+#define KEY_BOUNDARY    66   // 'B'
 
 //+------------------------------------------------------------------+
 //| Global state                                                     |
@@ -70,10 +74,16 @@ string   g_symbol = "";
 string   g_last_operation = "Not started";
 datetime g_last_operation_time = 0;
 
-ulong g_last_b_press_ms = 0;
-ulong g_last_v_press_ms = 0;
-ulong g_last_n_press_ms = 0;
-ulong g_last_m_press_ms = 0;
+ulong g_last_mode0_press_ms = 0;
+ulong g_last_mode1_press_ms = 0;
+ulong g_last_mode2_press_ms = 0;
+ulong g_last_stop_press_ms = 0;
+ulong g_last_profit_press_ms = 0;
+ulong g_last_boundary_press_ms = 0;
+
+//--- Levels mode of a box waiting to be planted once the previously
+//--- closed box has left the active slot. -1 means nothing is pending.
+int g_pending_levels_mode = -1;
 
 EBoxExitMode g_exit_mode = EXIT_BY_BOUNDARY;
 
@@ -93,6 +103,21 @@ bool HasActiveTrades()
 {
    SBoxData box;
    return GetCurrentBox(box);
+}
+
+string LevelsModeToString(const EBoxLevelsMode mode)
+{
+   switch(mode)
+   {
+      case MODE_1:
+         return "MODE_1";
+
+      case MODE_2:
+         return "MODE_2";
+
+      default:
+         return "MODE_0";
+   }
 }
 
 void GetTradeCounts(int &position_count, int &order_count)
@@ -242,7 +267,8 @@ void UpdateButtons()
    if(ObjectFind(0, BUTTON_PLACE_CLOSE) >= 0)
    {
       ObjectSetString(0, BUTTON_PLACE_CLOSE, OBJPROP_TEXT,
-                      has_box ? "CLOSE" : "PLACE");
+                      //has_box ? "(↑↓←→) CLOSE" : "(↑↓←→) PLACE");
+                      has_box ? "(↑↓→) CLOSE" : "(↑↓→) PLACE");
       ObjectSetInteger(0, BUTTON_PLACE_CLOSE, OBJPROP_BGCOLOR,
                        has_box ? clrFireBrick : clrForestGreen);
       ObjectSetInteger(0, BUTTON_PLACE_CLOSE, OBJPROP_STATE, false);
@@ -251,7 +277,7 @@ void UpdateButtons()
    if(ObjectFind(0, BUTTON_STOP_LOST) >= 0)
    {
       ObjectSetString(0, BUTTON_STOP_LOST, OBJPROP_TEXT,
-                      stop_lost_on ? "STOP LOSS: ON" : "STOP LOSS: OFF");
+                      stop_lost_on ? "(S) STOP LOSS: ON" : "(S) STOP LOSS: OFF");
       ObjectSetInteger(0, BUTTON_STOP_LOST, OBJPROP_BGCOLOR,
                        stop_lost_on ? clrRed : clrDimGray);
       ObjectSetInteger(0, BUTTON_STOP_LOST, OBJPROP_STATE,
@@ -261,7 +287,7 @@ void UpdateButtons()
    if(ObjectFind(0, BUTTON_PROFIT) >= 0)
    {
       ObjectSetString(0, BUTTON_PROFIT, OBJPROP_TEXT,
-                      profit_on ? "PROFIT EXIT: ON" : "PROFIT EXIT: OFF");
+                      profit_on ? "(P) PROFIT EXIT: ON" : "(P) PROFIT EXIT: OFF");
       ObjectSetInteger(0, BUTTON_PROFIT, OBJPROP_BGCOLOR,
                        profit_on ? clrDarkGreen : clrDimGray);
       ObjectSetInteger(0, BUTTON_PROFIT, OBJPROP_STATE, profit_on);
@@ -270,8 +296,8 @@ void UpdateButtons()
    if(ObjectFind(0, BUTTON_BOUNDARY_EXIT) >= 0)
    {
       ObjectSetString(0, BUTTON_BOUNDARY_EXIT, OBJPROP_TEXT,
-                      boundary_on ? "BOUNDARY EXIT: ON"
-                                  : "BOUNDARY EXIT: OFF");
+                      boundary_on ? "(B) BOUNDARY EXIT: ON"
+                                  : "(B) BOUNDARY EXIT: OFF");
       ObjectSetInteger(0, BUTTON_BOUNDARY_EXIT, OBJPROP_BGCOLOR,
                        boundary_on ? clrDarkOrange : clrDimGray);
       ObjectSetInteger(0, BUTTON_BOUNDARY_EXIT, OBJPROP_STATE,
@@ -312,6 +338,9 @@ void UpdateStatus()
    status += "Open positions: " + IntegerToString(positions) + "\n";
    status += "Pending orders: " + IntegerToString(orders) + "\n";
    status += "Exit mode: " + ExitModeToString(g_exit_mode) + "\n";
+   status += "Levels mode: " +
+             LevelsModeToString(has_box ? box.levels_mode
+                                        : g_box_trader.GetLevelsMode()) + "\n";
 
    if(has_box)
    {
@@ -320,7 +349,7 @@ void UpdateStatus()
       status += "Stop-loss: " + DoubleToString(box.box_stop_lost, 2) + "\n";
       status += "Target profit: " +
                 DoubleToString(box.box_target_profit, 2) + "\n";
-      status += "Box height: " + IntegerToString(box.box_hight) + "\n";
+      status += "Movement points: " + IntegerToString(box.movement_points) + "\n";
       status += "Positions: " +
                 IntegerToString(box.number_of_positions) + "\n";
 
@@ -335,7 +364,8 @@ void UpdateStatus()
    status += "Last operation: " + g_last_operation + "\n";
    status += "Operation time: " + operation_time + "\n";
    status += "------------------------------\n";
-   status += "B: PLACE/CLOSE   V: STOP LOSS   N: PROFIT EXIT   M: BOUNDARY EXIT";
+   status += "RIGHT: MODE_0   UP: MODE_1   DOWN: MODE_2\n";
+   status += "S: STOP LOSS   P: PROFIT EXIT   B: BOUNDARY EXIT";
 
    Comment(status);
    UpdateButtons();
@@ -378,6 +408,96 @@ void HandlePlaceClose()
          Print("TestEA: Box placement failed.");
       }
    }
+
+   g_last_operation_time = TimeCurrent();
+   UpdateStatus();
+}
+
+//--- Plants the box remembered by g_pending_levels_mode.
+//--- CBoxTrader releases the active box slot only on the next OnTick(),
+//--- so a placement requested right after a close is retried there.
+bool TryPlantPendingLevelsMode()
+{
+   if(g_pending_levels_mode < 0)
+      return false;
+
+   //--- The closed box still occupies the active slot; retry on next tick.
+   if(HasActiveTrades())
+   {
+      g_last_operation = "PLACE pending: " +
+         LevelsModeToString((EBoxLevelsMode)g_pending_levels_mode);
+      return false;
+   }
+
+   EBoxLevelsMode mode = (EBoxLevelsMode)g_pending_levels_mode;
+   g_pending_levels_mode = -1;
+
+   //--- The key selects the levels mode of the box being planted.
+   g_box_trader.SetLevelsMode(mode);
+
+   if(!g_box_trader.PlantPositions())
+   {
+      Print("TestEA: Box placement failed in ", LevelsModeToString(mode));
+      g_last_operation = "PLACE failed: " + LevelsModeToString(mode);
+      return false;
+   }
+
+   Print("TestEA: Box placement requested in ", LevelsModeToString(mode));
+   g_last_operation = "PLACE accepted: " + LevelsModeToString(mode);
+   return true;
+}
+
+//--- Right / Up / Down arrow: one key per levels mode.
+//---    no active box            -> place a box in requested_mode
+//---    active box in same mode   -> close that box
+//---    active box in other mode  -> close it, then place requested_mode
+void HandleLevelsModeKey(const EBoxLevelsMode requested_mode,
+                         ulong &last_press_ms)
+{
+   if(IsDebounced(last_press_ms))
+      return;
+
+   SBoxData box;
+   bool has_box = GetCurrentBox(box);
+
+   //--- Same mode already running: the key works as a close command.
+   if(has_box && box.levels_mode == requested_mode)
+   {
+      Print("TestEA: Manual close of box in ",
+            LevelsModeToString(requested_mode));
+
+      g_pending_levels_mode = -1;
+
+      if(g_box_trader.CloseCurrentBox())
+         g_last_operation = "CLOSED " + LevelsModeToString(requested_mode);
+      else
+         g_last_operation = "Manual CLOSE failed";
+
+      g_last_operation_time = TimeCurrent();
+      UpdateStatus();
+      return;
+   }
+
+   //--- Any other active box is closed first, whatever its levels mode.
+   if(has_box)
+   {
+      Print("TestEA: Closing box in ", LevelsModeToString(box.levels_mode),
+            " before placing ", LevelsModeToString(requested_mode));
+
+      if(!g_box_trader.CloseCurrentBox())
+      {
+         g_pending_levels_mode = -1;
+         g_last_operation = "Manual CLOSE failed";
+         g_last_operation_time = TimeCurrent();
+         UpdateStatus();
+         return;
+      }
+   }
+
+   g_pending_levels_mode = (int)requested_mode;
+
+   //--- Placement may be deferred by one tick when a box was just closed.
+   TryPlantPendingLevelsMode();
 
    g_last_operation_time = TimeCurrent();
    UpdateStatus();
@@ -496,9 +616,8 @@ int OnInit()
       InpOpeningFiltersNames,
       InpClosingFiltersNames,
       InpNumberOfPositions,
-      InpBoxHeight,
-      InpFirstStartPoints,
-      InpBoundaryIncluded,
+      InpMovementPoints,
+      InpNoisePoints,
       MODE_0,
       InpPositionsDistanceSlope,
       InpLotSlope,
@@ -541,6 +660,13 @@ void OnDeinit(const int reason)
 void OnTick()
 {
    g_box_trader.OnTick();
+
+   //--- A close+place request waits for the box slot to be released.
+   if(g_pending_levels_mode >= 0)
+   {
+      TryPlantPendingLevelsMode();
+      g_last_operation_time = TimeCurrent();
+   }
    UpdateStatus();
 }
 
@@ -560,25 +686,32 @@ void OnChartEvent(const int id,
 
    int key = (int)lparam;
 
-   if(key == KEY_B)
+   if(key == KEY_MODE_0)
    {
-      if(!IsDebounced(g_last_b_press_ms))
-         HandlePlaceClose();
+      HandleLevelsModeKey(MODE_0, g_last_mode0_press_ms);
    }
-   else if(key == KEY_V)
+   else if(key == KEY_MODE_1)
    {
-      if(!IsDebounced(g_last_v_press_ms))
+      HandleLevelsModeKey(MODE_1, g_last_mode1_press_ms);
+   }
+   else if(key == KEY_MODE_2)
+   {
+      HandleLevelsModeKey(MODE_2, g_last_mode2_press_ms);
+   }
+   else if(key == KEY_STOP_LOST)
+   {
+      if(!IsDebounced(g_last_stop_press_ms))
          HandleExitModeToggle(EXIT_BY_STOP_LOST);
    }
-   else if(key == KEY_N)
+   else if(key == KEY_PROFIT)
    {
-      if(!IsDebounced(g_last_n_press_ms))
+      if(!IsDebounced(g_last_profit_press_ms))
          HandleExitModeToggle(EXIT_BY_TARGET_PROFIT);
    }
-   else if(key == KEY_M)
+   else if(key == KEY_BOUNDARY)
    {
-      if(!IsDebounced(g_last_m_press_ms))
+      if(!IsDebounced(g_last_boundary_press_ms))
          HandleExitModeToggle(EXIT_BY_BOUNDARY);
    }
 }
-//+------------------------------------------------------------------+
+//+------------------------------------------------------------------++
