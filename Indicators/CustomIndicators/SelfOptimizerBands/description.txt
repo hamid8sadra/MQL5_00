@@ -1,0 +1,44 @@
+//+------------------------------------------------------------------+
+//|                                 Adaptive PolyBands Optimizer.mq5 |
+//|                                      Copyright 2024, [Your Name] |
+//|                 https://www.mql5.com/en/users/[YourMQL5Username] |
+//+------------------------------------------------------------------+
+//| Indicator Name:           [Your Chosen Indicator Name]           |
+//| Version:                  4.04 (Self-Optimizing Bands)             |
+//| Type:                     Advanced Statistical Indicator         |
+//| Author:                   [Your Name]                              |
+//| Contact:                  [Your Email Address, e.g., info@yourwebsite.com] |
+//|                                                                  |
+//| Description:                                                     |
+//|     This indicator leverages adaptive polynomial curve fitting   | 
+//|     with dynamic visualization and statistical analysis to       |
+//|     provide precise market trend identification, predictive      |
+//|     insights, and statistically optimized bands. It features an  |
+//|     internal train/test split for robust polynomial degree       |
+//|     selection and dynamic color changes based on market          |
+//|     acceleration.                                                |
+//|                                                                  |
+//| Features:                                                        |
+//|     - Self-optimizing polynomial degree via train/test split     |
+//|     - Dynamic upper, middle, and lower bands based on standard   |
+//|       deviations                                                 |
+//|     - Real-time curve extrapolation for future price path        |
+//|       prediction                                                 |
+//|     - Bands change color based on polynomial curve's derivatives |
+//|     - Customizable polynomial degree, channel width (STD), and   | 
+//|       lookback period                                            |
+//|                                                                  |
+//| Disclaimer:                                                      |
+//|     Trading foreign exchange on margin carries a high level of   |
+//|     risk, and may not be suitable for all investors. The high    |
+//|     degree of leverage can work against you as well as for you.  |
+//|     Before deciding to trade foreign exchange you should         |
+//|     carefully consider your investment objectives, level of      |
+//|     experience, and risk appetite. The possibility exists that   |
+//|     you could sustain a loss of some or all of your initial      |
+//|     investment and therefore you should not invest money that    |
+//|     you cannot afford to lose. You should be aware of all the    |
+//|     risks associated with foreign exchange trading, and seek     |
+//|     advice from an independent financial advisor if you have     |
+//|     any doubts.                                                  |
+//+------------------------------------------------------------------+
