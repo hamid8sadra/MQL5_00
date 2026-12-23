@@ -61,10 +61,13 @@ public:
       switch(box.levels_mode)
       {
          case MODE_1:
-            return BuildOneSided(box, tick, true, plan);
+            return BuildOneSided(box, tick, true, true, plan);
 
          case MODE_2:
-            return BuildOneSided(box, tick, false, plan);
+            return BuildOneSided(box, tick, false, true, plan);
+
+         case MODE_3:
+            return BuildCombined(box, tick, plan);
 
          case MODE_0:
          default:
@@ -101,26 +104,32 @@ private:
       double tick_size    = CBoxMarket::TickSize(symbol);
       double min_distance = CBoxMarket::StopsDistance(symbol);
 
-      //--- Boundary is permanently included: it acts as one extra
-      //--- virtual level after the last order level.
-      int tradable_count = box.number_of_positions + 1;
+      //--- One order level per position; the boundary closes the last gap
+      //--- of the progression.
+      int level_count = box.number_of_positions;
 
-      // The boundary acts as one extra virtual level after the last order
-      // level, so the progression must be spread over tradable_count gaps:
-      // the gaps between order levels plus the final gap to the boundary.
+      if(level_count <= 0)
+         return false;
+
+      //--- The progression spans movement_points over level_count gaps: the
+      //--- gaps between the order levels plus the final gap to the boundary,
+      //--- so the boundary keeps the slope instead of drifting away.
       double initial_distance = GeometricBase(
          box.movement_points * point,
-         tradable_count,
+         level_count,
          box.positions_distance_slope
       );
 
       if(initial_distance < tick_size - point * 0.1)
          return false;
 
-      double buy_price  = tick.ask + box.noise_points * point;
-      double sell_price = tick.bid - box.noise_points * point;
+      //--- Ladder origin: the first order sits noise_points from PRICE_ZERO.
+      double buy_price = CBoxMarket::NormalizePrice(
+         symbol, (tick.ask + tick.bid) * 0.5 + box.noise_points * point);
+      double sell_price = CBoxMarket::NormalizePrice(
+         symbol, (tick.ask + tick.bid) * 0.5 - box.noise_points * point);
 
-      for(int i = 0; i < tradable_count; i++)
+      for(int i = 0; i < level_count; i++)
       {
          if(i > 0)
          {
@@ -163,9 +172,10 @@ private:
          }
       }
 
-      // Boundary is always the next virtual level in the same progression.
+      //--- Boundary: the next term of the same progression, so it sits one
+      //--- ladder gap beyond the last order level.
       double extra_distance = initial_distance *
-         MathPow(box.positions_distance_slope, tradable_count - 1);
+         MathPow(box.positions_distance_slope, level_count - 1);
 
       double boundary_upper = CBoxMarket::NormalizePrice(
          symbol, buy_price + extra_distance);
@@ -190,12 +200,15 @@ private:
    }
 
    //--- MODE_1: one-sided BUY ladder, first level at PRICE_ZERO - noise,
-   //--- last level at PRICE_ZERO + movement. MODE_2 is the SELL mirror.
+   //--- boundary at PRICE_ZERO + noise + movement. MODE_2 is the mirror.
    //--- Levels on the far side of the market become limit orders, levels
    //--- too close to the market become market entries.
+   //--- opposite_boundary adds the static boundary on the empty side; it is
+   //--- disabled when the ladder is only part of a combined MODE_3 plan.
    static bool BuildOneSided(const SBoxData &box,
                              const MqlTick &tick,
                              const bool buy_side,
+                             const bool opposite_boundary,
                              SLevelPlan &plan[])
    {
       ArrayResize(plan, 0);
@@ -209,9 +222,9 @@ private:
       double tick_size    = CBoxMarket::TickSize(symbol);
       double min_distance = CBoxMarket::StopsDistance(symbol);
 
-      //--- Same level count convention as MODE_0.
-      int level_count = box.number_of_positions + 1;
-      int gaps        = level_count - 1;
+      //--- One order level per position; the boundary closes the last gap.
+      int level_count = box.number_of_positions;
+      int gaps        = level_count;
 
       if(gaps <= 0)
          return false;
@@ -223,9 +236,10 @@ private:
       double noise_distance    = box.noise_points * point;
       double movement_distance = box.movement_points * point;
 
-      //--- The ladder spans noise_points + movement_points from its first
-      //--- order level to its last order level.
-      double height = noise_distance + movement_distance;
+      //--- The ladder starts noise_points past PRICE_ZERO and its boundary
+      //--- mirrors MODE_0, so the span down to the boundary is
+      //--- 2 * noise_points + movement_points.
+      double height = 2.0 * noise_distance + movement_distance;
 
       double initial_distance = GeometricBase(
          height,
@@ -279,7 +293,7 @@ private:
       //--- Progression boundary: the next term of the same progression,
       //--- mirroring the MODE_0 boundary on the ladder's far side.
       double extra_distance = initial_distance *
-         MathPow(box.positions_distance_slope, gaps);
+         MathPow(box.positions_distance_slope, gaps - 1);
 
       double boundary_progression = CBoxMarket::NormalizePrice(
          symbol, buy_side ? price + extra_distance : price - extra_distance);
@@ -295,12 +309,14 @@ private:
          if(!Append(plan, boundary_progression, LEVEL_BOUNDARY_UPPER, 0.0))
             return false;
 
-         if(!Append(plan, boundary_opposite, LEVEL_BOUNDARY_LOWER, 0.0))
+         if(opposite_boundary &&
+            !Append(plan, boundary_opposite, LEVEL_BOUNDARY_LOWER, 0.0))
             return false;
       }
       else
       {
-         if(!Append(plan, boundary_opposite, LEVEL_BOUNDARY_UPPER, 0.0))
+         if(opposite_boundary &&
+            !Append(plan, boundary_opposite, LEVEL_BOUNDARY_UPPER, 0.0))
             return false;
 
          if(!Append(plan, boundary_progression, LEVEL_BOUNDARY_LOWER, 0.0))
@@ -309,6 +325,56 @@ private:
 
       if(!Append(plan, zero_price, LEVEL_PRICE_ZERO, 0.0))
          return false;
+
+      return true;
+   }
+
+   //--- MODE_3: MODE_1 and MODE_2 combined in one box. Each side keeps its
+   //--- own progression boundary (buy ladder -> BOUNDARY_UPPER, sell ladder
+   //--- -> BOUNDARY_LOWER) and drops the boundary it would place on the
+   //--- empty side, so the box ends up with one boundary per side.
+   static bool BuildCombined(const SBoxData &box,
+                             const MqlTick &tick,
+                             SLevelPlan &plan[])
+   {
+      ArrayResize(plan, 0);
+
+      SLevelPlan buy_plan[];
+      SLevelPlan sell_plan[];
+
+      if(!BuildOneSided(box, tick, true, false, buy_plan))
+         return false;
+
+      if(!BuildOneSided(box, tick, false, false, sell_plan))
+         return false;
+
+      if(!AppendSide(plan, buy_plan))
+         return false;
+
+      if(!AppendSide(plan, sell_plan))
+         return false;
+
+      return true;
+   }
+
+   //--- Appends the levels of one side to the combined plan, keeping a
+   //--- single PRICE_ZERO reference for the whole box.
+   static bool AppendSide(SLevelPlan &plan[], SLevelPlan &side[])
+   {
+      bool has_zero = false;
+
+      for(int i = 0; i < ArraySize(plan); i++)
+         if(plan[i].type == LEVEL_PRICE_ZERO)
+            has_zero = true;
+
+      for(int i = 0; i < ArraySize(side); i++)
+      {
+         if(side[i].type == LEVEL_PRICE_ZERO && has_zero)
+            continue;
+
+         if(!Append(plan, side[i].price, side[i].type, side[i].lot))
+            return false;
+      }
 
       return true;
    }

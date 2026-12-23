@@ -3030,9 +3030,22 @@ input double InpBoxTargetProfit       = 10.0;
 //--- Arrow keys place a box in the selected levels mode, or close the
 //--- active box when it already runs in that mode. Letters switch the
 //--- exit mode.
-#define KEY_MODE_0      39   // VK_RIGHT arrow key
-#define KEY_MODE_1      38   // VK_UP arrow key
-#define KEY_MODE_2      40   // VK_DOWN arrow key
+
+
+#define KEY_0    48
+#define KEY_1    49
+#define KEY_2    50
+#define KEY_NUMPAD0         96
+#define KEY_NUMPAD1         97
+#define KEY_NUMPAD2         98
+
+#define KEY_MODE_0      KEY_0
+#define KEY_MODE_0_ALT  KEY_NUMPAD0
+#define KEY_MODE_1      KEY_1
+#define KEY_MODE_1_ALT  KEY_NUMPAD1
+#define KEY_MODE_2      KEY_2
+#define KEY_MODE_2_ALT  KEY_NUMPAD2
+
 #define KEY_STOP_LOST   83   // 'S'
 #define KEY_PROFIT      80   // 'P'
 #define KEY_BOUNDARY    66   // 'B'
@@ -3241,7 +3254,7 @@ void UpdateButtons()
    {
       ObjectSetString(0, BUTTON_PLACE_CLOSE, OBJPROP_TEXT,
                       //has_box ? "(↑↓←→) CLOSE" : "(↑↓←→) PLACE");
-                      has_box ? "(↑↓→) CLOSE" : "(↑↓→) PLACE");
+                      has_box ? "(0,1,2) CLOSE" : "(0,1,2) PLACE");
       ObjectSetInteger(0, BUTTON_PLACE_CLOSE, OBJPROP_BGCOLOR,
                        has_box ? clrFireBrick : clrForestGreen);
       ObjectSetInteger(0, BUTTON_PLACE_CLOSE, OBJPROP_STATE, false);
@@ -3689,15 +3702,15 @@ void OnChartEvent(const int id,
 
    int key = (int)lparam;
 
-   if(key == KEY_MODE_0)
+   if(key == KEY_MODE_0 || key == KEY_MODE_0_ALT)
    {
       HandleLevelsModeKey(MODE_0, g_last_mode0_press_ms);
    }
-   else if(key == KEY_MODE_1)
+   else if(key == KEY_MODE_1 || key == KEY_MODE_1_ALT)
    {
       HandleLevelsModeKey(MODE_1, g_last_mode1_press_ms);
    }
-   else if(key == KEY_MODE_2)
+   else if(key == KEY_MODE_2 || key == KEY_MODE_2_ALT)
    {
       HandleLevelsModeKey(MODE_2, g_last_mode2_press_ms);
    }

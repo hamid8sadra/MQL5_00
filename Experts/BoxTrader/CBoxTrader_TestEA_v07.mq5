@@ -6,6 +6,7 @@
 #property version "7.01"
 
 #include <BoxTrader\CBoxTrader_v07.mqh>
+#include <KeyboardCodes.mqh>
 
 #property description "Refactored CBoxTrader v7 test EA"
 
@@ -18,7 +19,7 @@ input int    InpMagicNumber          = 1234;
 input string InpComment              = "";
 
 input group "=== Drawing Settings ==="
-input int    InpBoxLevelsLength      = 30;
+input int    InpBoxLevelsLength      = 10;
 input int    InpBoxLevelsWidth       = 1;
 input int    InpBoxBorderWidth       = 1;
 input int    InpBoxFontSize          = 8;
@@ -29,13 +30,13 @@ input int    InpHistorySize          = 3;
 input group "=== Trading Settings ==="
 input string InpSymbol               = "";
 input double InpLot                  = 0.05;
-input double InpLotSlope             = 1.0;
+input double InpLotSlope             = 0.65;
 input string InpOpeningFiltersNames  = "";
 input string InpClosingFiltersNames  = "";
 input int    InpNoisePoints         = 100;
-input int    InpMovementPoints       = 600;
+input int    InpMovementPoints       = 300;
 input int    InpNumberOfPositions    = 4;
-input double InpPositionsDistanceSlope = 1.0;
+input double InpPositionsDistanceSlope = 1.6;
 
 input group "=== Box Exit Settings ==="
 input EBoxExitMode InpInitialExitMode = EXIT_BY_BOUNDARY;
@@ -57,9 +58,20 @@ input group "=== Indicator Settings ==="
 //--- Arrow keys place a box in the selected levels mode, or close the
 //--- active box when it already runs in that mode. Letters switch the
 //--- exit mode.
-#define KEY_MODE_0      39   // VK_RIGHT arrow key
-#define KEY_MODE_1      38   // VK_UP arrow key
-#define KEY_MODE_2      40   // VK_DOWN arrow key
+//#define KEY_MODE_0      39   // VK_RIGHT arrow key
+//#define KEY_MODE_1      38   // VK_UP arrow key
+//#define KEY_MODE_2      40   // VK_DOWN arrow key
+
+
+#define KEY_MODE_0      KEY_LEFT // LEFT arrow key
+#define KEY_MODE_0_ALT  KEY_NUMPAD4
+#define KEY_MODE_1      KEY_UP // UP arrow key
+#define KEY_MODE_1_ALT  KEY_NUMPAD8
+#define KEY_MODE_2      KEY_DOWN // DOWN arrow key
+#define KEY_MODE_2_ALT  KEY_NUMPAD2
+#define KEY_MODE_3      KEY_RIGHT // RIGHT arrow key
+#define KEY_MODE_3_ALT  KEY_NUMPAD6
+
 #define KEY_STOP_LOST   83   // 'S'
 #define KEY_PROFIT      80   // 'P'
 #define KEY_BOUNDARY    66   // 'B'
@@ -77,6 +89,7 @@ datetime g_last_operation_time = 0;
 ulong g_last_mode0_press_ms = 0;
 ulong g_last_mode1_press_ms = 0;
 ulong g_last_mode2_press_ms = 0;
+ulong g_last_mode3_press_ms = 0;
 ulong g_last_stop_press_ms = 0;
 ulong g_last_profit_press_ms = 0;
 ulong g_last_boundary_press_ms = 0;
@@ -114,6 +127,9 @@ string LevelsModeToString(const EBoxLevelsMode mode)
 
       case MODE_2:
          return "MODE_2";
+
+      case MODE_3:
+         return "MODE_3";
 
       default:
          return "MODE_0";
@@ -268,7 +284,7 @@ void UpdateButtons()
    {
       ObjectSetString(0, BUTTON_PLACE_CLOSE, OBJPROP_TEXT,
                       //has_box ? "(↑↓←→) CLOSE" : "(↑↓←→) PLACE");
-                      has_box ? "(↑↓→) CLOSE" : "(↑↓→) PLACE");
+                      has_box ? "(↑↓←→) CLOSE" : "(↑↓←→) PLACE");
       ObjectSetInteger(0, BUTTON_PLACE_CLOSE, OBJPROP_BGCOLOR,
                        has_box ? clrFireBrick : clrForestGreen);
       ObjectSetInteger(0, BUTTON_PLACE_CLOSE, OBJPROP_STATE, false);
@@ -333,6 +349,11 @@ void UpdateStatus()
    status += "------------------------------\n";
    status += "Symbol: " + g_symbol + "\n";
    status += "Magic: " + IntegerToString(InpMagicNumber) + "\n";
+   status += "Trading: " +
+             ((TerminalInfoInteger(TERMINAL_TRADE_ALLOWED) &&
+               MQLInfoInteger(MQL_TRADE_ALLOWED))
+              ? "ENABLED"
+              : "DISABLED - turn on Algo Trading (Ctrl+E)") + "\n";
    status += "Box: " + (has_box ? BoxStatusToString(box.box_status)
                                 : "NO OPEN BOX") + "\n";
    status += "Open positions: " + IntegerToString(positions) + "\n";
@@ -364,7 +385,7 @@ void UpdateStatus()
    status += "Last operation: " + g_last_operation + "\n";
    status += "Operation time: " + operation_time + "\n";
    status += "------------------------------\n";
-   status += "RIGHT: MODE_0   UP: MODE_1   DOWN: MODE_2\n";
+   status += "LEFT: MODE_0   UP: MODE_1   DOWN: MODE_2   RIGHT: MODE_3\n";
    status += "S: STOP LOSS   P: PROFIT EXIT   B: BOUNDARY EXIT";
 
    Comment(status);
@@ -626,6 +647,19 @@ int OnInit()
       InpBoxTargetProfit
    );
 
+   //--- A timeframe / symbol / template change re-runs OnInit(). Restore the
+   //--- box that is still open on the account instead of starting empty,
+   //--- otherwise the next key press would plant a second box.
+   SBoxData restored_box;
+
+   if(g_box_trader.RestoreState() &&
+      (g_box_trader.GetBoxData(1, restored_box) ||
+       g_box_trader.GetBoxData(0, restored_box)))
+   {
+      g_exit_mode      = restored_box.exit_mode;
+      g_last_operation = "Box state restored";
+   }
+
    if(!CreateButtons())
       return INIT_FAILED;
 
@@ -636,6 +670,13 @@ int OnInit()
 
    UpdateStatus();
 
+   if(!TerminalInfoInteger(TERMINAL_TRADE_ALLOWED) ||
+      !MQLInfoInteger(MQL_TRADE_ALLOWED))
+   {
+      Print("TestEA: WARNING - Algo Trading is disabled. "
+            "The EA will fail to place boxes until it is enabled.");
+   }
+
    Print("CBoxTrader Test EA initialized. Symbol=", g_symbol,
          " Magic=", InpMagicNumber);
 
@@ -644,6 +685,9 @@ int OnInit()
 
 void OnDeinit(const int reason)
 {
+   //--- Keep the box table on disk so OnInit() can pick it up again.
+   g_box_trader.FlushState(true);
+
    ObjectDelete(0, BUTTON_PLACE_CLOSE);
    ObjectDelete(0, BUTTON_STOP_LOST);
    ObjectDelete(0, BUTTON_PROFIT);
@@ -686,17 +730,21 @@ void OnChartEvent(const int id,
 
    int key = (int)lparam;
 
-   if(key == KEY_MODE_0)
+   if(key == KEY_MODE_0 || key == KEY_MODE_0_ALT)
    {
       HandleLevelsModeKey(MODE_0, g_last_mode0_press_ms);
    }
-   else if(key == KEY_MODE_1)
+   else if(key == KEY_MODE_1 || key == KEY_MODE_1_ALT)
    {
       HandleLevelsModeKey(MODE_1, g_last_mode1_press_ms);
    }
-   else if(key == KEY_MODE_2)
+   else if(key == KEY_MODE_2 || key == KEY_MODE_2_ALT)
    {
       HandleLevelsModeKey(MODE_2, g_last_mode2_press_ms);
+   }
+   else if(key == KEY_MODE_3 || key == KEY_MODE_3_ALT)
+   {
+      HandleLevelsModeKey(MODE_3, g_last_mode3_press_ms);
    }
    else if(key == KEY_STOP_LOST)
    {

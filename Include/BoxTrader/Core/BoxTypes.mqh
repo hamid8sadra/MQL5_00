@@ -33,15 +33,24 @@ enum EBoxLevelsMode
 {
    MODE_0 = 0, // SELL_STOP below and BUY_STOP above PRICE_ZERO
    MODE_1 = 1, // BUY_STOP above PRICE_ZERO
-   MODE_2 = 2  // SELL_STOP below PRICE_ZERO
+   MODE_2 = 2, // SELL_STOP below PRICE_ZERO
+   MODE_3 = 3  // MODE_1 ladder + upper boundary, MODE_2 ladder + lower boundary
 };
+
+//--- MODE_3 combines the two one-sided modes in one box:
+//---    the MODE_1 buy ladder keeps only its upper boundary, and
+//---    the MODE_2 sell ladder keeps only its lower boundary.
+//--- The opposite-side boundary each one-sided mode adds on its empty side
+//--- is dropped, so the combined box has exactly one boundary per side.
 
 //--- MODE_1 / MODE_2 are one-sided variants of MODE_0 and reuse the same
 //--- positions_distance_slope and lot_slope progressions.
 //--- MODE_1 (MODE_2 is the mirrored opposite):
-//---    order levels start at PRICE_ZERO - noise_points
-//---    order levels end at PRICE_ZERO + movement_points
-//---    the upper boundary mirrors MODE_0, the lower boundary is placed
+//---    the first order level sits at PRICE_ZERO - noise_points
+//---    the remaining order levels follow the same geometric progression
+//---    up to the upper boundary, which mirrors MODE_0 and sits at
+//---    PRICE_ZERO + noise_points + movement_points
+//---    the lower boundary is placed
 //---    at PRICE_ZERO - 2 * noise_points
 //---    levels already beyond the market price are limit orders
 //---    (BUY_LIMIT instead of BUY_STOP); levels too close to PRICE_ZERO
@@ -178,8 +187,8 @@ struct SBoxData
    EBoxExitMode exit_mode;
 
    double box_profit;
-   double box_profit_max;          // box profit if price reaches the upper boundary
-   double box_profit_min;          // box profit if price reaches the lower boundary
+   double box_profit_max;          // highest box net profit while the box was open
+   double box_profit_min;          // lowest box net profit while the box was open
    double box_stop_lost;
    double box_target_profit;
 

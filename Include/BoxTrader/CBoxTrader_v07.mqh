@@ -21,6 +21,9 @@
 #include "Core/CBoxPainter.mqh"
 #include "Core/CBoxDealFeed.mqh"
 #include "Core/CBoxCsv.mqh"
+//--- Version of the box table mirrored to the state file. Bump it whenever
+//--- SBoxData / SBoxLevel change so an outdated file is ignored.
+#define CBOXTRADER_STATE_VERSION 1
 
 class CBoxTrader
 {
@@ -66,6 +69,9 @@ private:
    bool m_has_placed_box;
 
    bool m_show_history;
+
+   //--- Last time the box table was mirrored to the state file
+   datetime m_last_state_save;
 
    //+--------------------------------------------------------------+
    //| Box data helpers                                             |
@@ -161,6 +167,381 @@ private:
 
       for(int i = 0; i < count; i++)
          destination.levels[i] = source.levels[i];
+
+      return true;
+   }
+
+   //+--------------------------------------------------------------+
+   //| State persistence                                            |
+   //|                                                              |
+   //| A timeframe, symbol or template change reinitialises the EA  |
+   //| and with it this object, while the box orders and positions  |
+   //| keep running. The box table is therefore mirrored to         |
+   //| MQL5/Files and reloaded from OnCreate(), so the program never |
+   //| loses track of a box it has already planted.                 |
+   //+--------------------------------------------------------------+
+
+   string StateFileName()
+   {
+      string symbol = (m_default_symbol == "") ? _Symbol : m_default_symbol;
+
+      return StringFormat("CBoxTrader_State_%d_%s.bin",
+                          m_magic_number,
+                          symbol);
+   }
+
+   bool HasHistoryBoxes()
+   {
+      for(int i = 2; i < m_capacity; i++)
+         if(m_boxes[i].created_time > 0)
+            return true;
+
+      return false;
+   }
+
+   //--- Any live order or position owned by this program on the box symbol.
+   bool HasMagicTrading()
+   {
+      for(int i = PositionsTotal() - 1; i >= 0; i--)
+      {
+         ulong ticket = PositionGetTicket(i);
+
+         if(ticket == 0)
+            continue;
+
+         if(PositionGetInteger(POSITION_MAGIC) == m_magic_number &&
+            PositionGetString(POSITION_SYMBOL) == m_default_symbol)
+         {
+            return true;
+         }
+      }
+
+      for(int i = OrdersTotal() - 1; i >= 0; i--)
+      {
+         ulong ticket = OrderGetTicket(i);
+
+         if(ticket == 0)
+            continue;
+
+         if(OrderGetInteger(ORDER_MAGIC) == m_magic_number &&
+            OrderGetString(ORDER_SYMBOL) == m_default_symbol)
+         {
+            return true;
+         }
+      }
+
+      return false;
+   }
+
+   //--- Length-prefixed string write: binary files have no delimiters.
+   void WriteFileString(const int handle, const string value)
+   {
+      int length = StringLen(value);
+
+      FileWriteInteger(handle, length);
+
+      if(length > 0)
+         FileWriteString(handle, value, length);
+   }
+
+   string ReadFileString(const int handle)
+   {
+      int length = (int)FileReadInteger(handle);
+
+      if(length <= 0 || length > 4096)
+         return "";
+
+      return FileReadString(handle, length);
+   }
+
+   void WriteBoxToFile(const int handle, const SBoxData &box)
+   {
+      FileWriteLong(handle, (long)box.created_time);
+      FileWriteLong(handle, (long)box.open_time);
+      FileWriteLong(handle, (long)box.close_time);
+
+      WriteFileString(handle, box.symbol);
+
+      FileWriteDouble(handle, box.base_lot);
+
+      WriteFileString(handle, box.opening_filters_names);
+      WriteFileString(handle, box.opening_filters_values);
+      WriteFileString(handle, box.closing_filters_names);
+      WriteFileString(handle, box.closing_filters_values);
+
+      FileWriteDouble(handle, box.opening_ask);
+      FileWriteDouble(handle, box.opening_bid);
+      FileWriteDouble(handle, box.closing_ask);
+      FileWriteDouble(handle, box.closing_bid);
+
+      FileWriteInteger(handle, box.number_of_positions);
+      FileWriteInteger(handle, box.noise_points);
+      FileWriteInteger(handle, box.movement_points);
+
+      FileWriteInteger(handle, (int)box.levels_mode);
+
+      FileWriteDouble(handle, box.positions_distance_slope);
+      FileWriteDouble(handle, box.lot_slope);
+
+      FileWriteInteger(handle, (int)box.exit_mode);
+
+      FileWriteDouble(handle, box.box_profit);
+      FileWriteDouble(handle, box.box_profit_max);
+      FileWriteDouble(handle, box.box_profit_min);
+      FileWriteDouble(handle, box.box_stop_lost);
+      FileWriteDouble(handle, box.box_target_profit);
+
+      FileWriteInteger(handle, (int)box.box_status);
+
+      int count = ArraySize(box.levels);
+
+      FileWriteInteger(handle, count);
+
+      for(int i = 0; i < count; i++)
+      {
+         FileWriteDouble(handle, box.levels[i].price);
+         FileWriteLong(handle, (long)box.levels[i].order_ticket);
+         FileWriteLong(handle, (long)box.levels[i].position_id);
+         FileWriteDouble(handle, box.levels[i].profit);
+         FileWriteInteger(handle, (int)box.levels[i].type);
+         FileWriteDouble(handle, box.levels[i].realized_profit);
+         FileWriteLong(handle, (long)box.levels[i].execution_time);
+      }
+   }
+
+   bool ReadBoxFromFile(const int handle, SBoxData &box)
+   {
+      box.created_time = (datetime)FileReadLong(handle);
+      box.open_time    = (datetime)FileReadLong(handle);
+      box.close_time   = (datetime)FileReadLong(handle);
+
+      box.symbol = ReadFileString(handle);
+
+      box.base_lot = FileReadDouble(handle);
+
+      box.opening_filters_names  = ReadFileString(handle);
+      box.opening_filters_values = ReadFileString(handle);
+      box.closing_filters_names  = ReadFileString(handle);
+      box.closing_filters_values = ReadFileString(handle);
+
+      box.opening_ask = FileReadDouble(handle);
+      box.opening_bid = FileReadDouble(handle);
+      box.closing_ask = FileReadDouble(handle);
+      box.closing_bid = FileReadDouble(handle);
+
+      box.number_of_positions = (int)FileReadInteger(handle);
+      box.noise_points        = (int)FileReadInteger(handle);
+      box.movement_points     = (int)FileReadInteger(handle);
+
+      box.levels_mode = (EBoxLevelsMode)FileReadInteger(handle);
+
+      box.positions_distance_slope = FileReadDouble(handle);
+      box.lot_slope                = FileReadDouble(handle);
+
+      box.exit_mode = (EBoxExitMode)FileReadInteger(handle);
+
+      box.box_profit        = FileReadDouble(handle);
+      box.box_profit_max    = FileReadDouble(handle);
+      box.box_profit_min    = FileReadDouble(handle);
+      box.box_stop_lost     = FileReadDouble(handle);
+      box.box_target_profit = FileReadDouble(handle);
+
+      box.box_status = (EBoxStatus)FileReadInteger(handle);
+
+      int count = (int)FileReadInteger(handle);
+
+      if(count < 0 || count > 256)
+         return false;
+
+      ArrayResize(box.levels, 0);
+
+      for(int i = 0; i < count; i++)
+      {
+         if(ArrayResize(box.levels, i + 1) != i + 1)
+            return false;
+
+         box.levels[i].price = FileReadDouble(handle);
+         box.levels[i].order_ticket = (ulong)FileReadLong(handle);
+         box.levels[i].position_id  = (ulong)FileReadLong(handle);
+         box.levels[i].profit       = FileReadDouble(handle);
+         box.levels[i].type = (EBoxLevelType)FileReadInteger(handle);
+         box.levels[i].position_type = BoxLevelTypeName(box.levels[i].type);
+         box.levels[i].realized_profit = FileReadDouble(handle);
+         box.levels[i].execution_time  = (datetime)FileReadLong(handle);
+      }
+
+      return true;
+   }
+
+   void DeleteStateFile()
+   {
+      string filename = StateFileName();
+
+      if(FileIsExist(filename))
+         FileDelete(filename);
+   }
+
+   //--- Drops the in-memory table and the mirrored file.
+   void ClearState()
+   {
+      for(int i = 0; i < m_capacity; i++)
+         InitializeBox(m_boxes[i]);
+
+      m_has_pending_box = false;
+      m_has_placed_box  = false;
+
+      DeleteStateFile();
+   }
+
+   void SaveState()
+   {
+      if(!m_has_pending_box && !m_has_placed_box && !HasHistoryBoxes())
+      {
+         DeleteStateFile();
+         return;
+      }
+
+      string filename = StateFileName();
+
+      int handle = FileOpen(filename, FILE_WRITE | FILE_BIN);
+
+      if(handle == INVALID_HANDLE)
+      {
+         Print("CBoxTrader: Cannot write state file ", filename,
+               ". Error=", GetLastError());
+         return;
+      }
+
+      int flags = 0;
+
+      if(m_has_pending_box)
+         flags |= 1;
+
+      if(m_has_placed_box)
+         flags |= 2;
+
+      FileWriteInteger(handle, CBOXTRADER_STATE_VERSION);
+      FileWriteInteger(handle, m_magic_number);
+      FileWriteInteger(handle, m_capacity);
+      FileWriteInteger(handle, flags);
+
+      for(int i = 0; i < m_capacity; i++)
+         WriteBoxToFile(handle, m_boxes[i]);
+
+      FileClose(handle);
+   }
+
+   void RestoreBoxVisuals()
+   {
+      if(!m_painter.DrawLines())
+         return;
+
+      if(m_has_pending_box)
+         m_painter.Draw(m_boxes[0]);
+
+      if(m_has_placed_box)
+         m_painter.Draw(m_boxes[1]);
+
+      for(int i = 2; i < m_capacity; i++)
+      {
+         if(m_boxes[i].created_time == 0)
+            continue;
+
+         if(m_show_history)
+            m_painter.Draw(m_boxes[i]);
+         else
+            m_painter.Delete(m_boxes[i]);
+      }
+   }
+
+   //--- Reloads the box table written by SaveState(). Returns false when
+   //--- there is nothing (valid) to restore.
+   bool LoadState()
+   {
+      string filename = StateFileName();
+
+      if(!FileIsExist(filename))
+         return false;
+
+      int handle = FileOpen(filename, FILE_READ | FILE_BIN);
+
+      if(handle == INVALID_HANDLE)
+         return false;
+
+      int version  = (int)FileReadInteger(handle);
+      int magic    = (int)FileReadInteger(handle);
+      int capacity = (int)FileReadInteger(handle);
+      int flags    = (int)FileReadInteger(handle);
+
+      if(version != CBOXTRADER_STATE_VERSION ||
+         magic != m_magic_number ||
+         capacity != m_capacity)
+      {
+         FileClose(handle);
+         DeleteStateFile();
+         return false;
+      }
+
+      bool ok = true;
+
+      for(int i = 0; i < m_capacity && ok; i++)
+      {
+         SBoxData box;
+         InitializeBox(box);
+
+         if(!ReadBoxFromFile(handle, box))
+         {
+            ok = false;
+            break;
+         }
+
+         if(box.created_time == 0 || box.symbol != m_default_symbol)
+         {
+            InitializeBox(m_boxes[i]);
+            continue;
+         }
+
+         if(!CopyBoxData(box, m_boxes[i]))
+            ok = false;
+      }
+
+      FileClose(handle);
+
+      if(!ok)
+      {
+         ClearState();
+         return false;
+      }
+
+      m_has_pending_box = ((flags & 1) != 0 && m_boxes[0].created_time > 0);
+      m_has_placed_box  = ((flags & 2) != 0 && m_boxes[1].created_time > 0);
+
+      //--- Nothing is running any more: the file is stale (terminal
+      //--- restarted, trades closed manually outside the program).
+      if(!m_has_pending_box && !m_has_placed_box)
+      {
+         ClearState();
+         return false;
+      }
+
+      //--- The deal feed replays the history from the box creation time
+      //--- after a restart, so the realized part must start at zero or
+      //--- every deal would be counted twice.
+      for(int index = 0; index < 2; index++)
+      {
+         if((index == 0 && !m_has_pending_box) ||
+            (index == 1 && !m_has_placed_box))
+         {
+            continue;
+         }
+
+         for(int i = 0; i < ArraySize(m_boxes[index].levels); i++)
+            m_boxes[index].levels[i].realized_profit = 0.0;
+      }
+
+      RestoreBoxVisuals();
+
+      Print("CBoxTrader: Box state restored from ", filename);
 
       return true;
    }
@@ -327,7 +708,13 @@ private:
       }
 
       if(!result || !TradeSucceeded())
+      {
+         Print("CBoxTrader: OrderSend failed. Retcode=",
+               m_trade.ResultRetcode(), " [",
+               m_trade.ResultRetcodeDescription(), "] Comment=",
+               m_trade.ResultComment());
          return false;
+      }
 
       ulong ticket = m_trade.ResultOrder();
 
@@ -356,7 +743,13 @@ private:
          : m_trade.Sell(lot, symbol, 0.0, 0.0, 0.0, m_comment);
 
       if(!result || !TradeSucceeded())
+      {
+         Print("CBoxTrader: OrderSend failed. Retcode=",
+               m_trade.ResultRetcode(), " [",
+               m_trade.ResultRetcodeDescription(), "] Comment=",
+               m_trade.ResultComment());
          return false;
+      }
 
       ulong ticket = m_trade.ResultOrder();
 
@@ -511,35 +904,19 @@ private:
    //| Profit tracking                                              |
    //+--------------------------------------------------------------+
 
-   //--- Highest and lowest level profit currently held by the box.
-   void RefreshProfitRange(const int index)
+   //--- Running extremes of the box net profit. box_profit moves with the
+   //--- market until the box closes, so every refresh keeps the highest and
+   //--- the lowest value it has reached since the box was planted (seeded
+   //--- with 0.0, the profit at planting time).
+   void TrackProfitRange(const int index)
    {
-      m_boxes[index].box_profit_max = 0.0;
-      m_boxes[index].box_profit_min = 0.0;
+      double profit = m_boxes[index].box_profit;
 
-      bool has_level = false;
+      if(profit > m_boxes[index].box_profit_max)
+         m_boxes[index].box_profit_max = profit;
 
-      for(int i = 0; i < ArraySize(m_boxes[index].levels); i++)
-      {
-         if(!BoxLevelIsTradable(m_boxes[index].levels[i]))
-            continue;
-
-         double profit = m_boxes[index].levels[i].profit;
-
-         if(!has_level)
-         {
-            m_boxes[index].box_profit_max = profit;
-            m_boxes[index].box_profit_min = profit;
-            has_level = true;
-            continue;
-         }
-
-         m_boxes[index].box_profit_max =
-            MathMax(m_boxes[index].box_profit_max, profit);
-
-         m_boxes[index].box_profit_min =
-            MathMin(m_boxes[index].box_profit_min, profit);
-      }
+      if(profit < m_boxes[index].box_profit_min)
+         m_boxes[index].box_profit_min = profit;
    }
 
    void RefreshBox(const int index)
@@ -572,7 +949,7 @@ private:
 
       m_boxes[index].box_profit = total;
 
-      RefreshProfitRange(index);
+      TrackProfitRange(index);
 
       if(first_execution > 0 && m_boxes[index].open_time == 0)
       {
@@ -788,6 +1165,20 @@ private:
 
    bool PlantBox()
    {
+      if(!TerminalInfoInteger(TERMINAL_TRADE_ALLOWED))
+      {
+         Print("CBoxTrader: Algo Trading is disabled in the terminal. "
+               "Turn on the 'Algo Trading' button (Ctrl+E) and retry.");
+         return false;
+      }
+
+      if(!MQLInfoInteger(MQL_TRADE_ALLOWED))
+      {
+         Print("CBoxTrader: Algo Trading is not allowed for this Expert. "
+               "Enable 'Allow Algo Trading' in the EA properties.");
+         return false;
+      }
+
       if(m_has_pending_box || m_has_placed_box)
       {
          Print("CBoxTrader: A box is already pending or open.");
@@ -832,7 +1223,9 @@ private:
       m_boxes[0].opening_bid  = CBoxMarket::NormalizePrice(symbol, tick.bid);
       m_boxes[0].open_time    = 0;
       m_boxes[0].close_time   = 0;
-      m_boxes[0].box_profit   = 0.0;
+      m_boxes[0].box_profit     = 0.0;
+      m_boxes[0].box_profit_max = 0.0;
+      m_boxes[0].box_profit_min = 0.0;
       m_boxes[0].box_status   = BOX_STATUS_OPENED;
 
       m_trade.SetExpertMagicNumber(m_magic_number);
@@ -1075,6 +1468,8 @@ public:
    {
       if(!m_has_pending_box && !m_has_placed_box)
          return;
+
+      FlushState();
 
       if(!ProcessNewHistoryDeals())
          return;
@@ -1457,6 +1852,38 @@ public:
    //+--------------------------------------------------------------+
    //| Active box controls                                          |
    //+--------------------------------------------------------------+
+
+   //+--------------------------------------------------------------+
+   //| Persisted state                                              |
+   //+--------------------------------------------------------------+
+
+   //--- Mirrors the box table to MQL5/Files. Called from OnTick() (throttled)
+   //--- and from OnDeinit() with force=true, so a timeframe / symbol /
+   //--- template change does not lose an open box.
+   void FlushState(const bool force = false)
+   {
+      if(!force && !m_has_pending_box && !m_has_placed_box &&
+         !HasHistoryBoxes())
+      {
+         return;
+      }
+
+      datetime now = TimeCurrent();
+
+      if(!force && m_last_state_save > 0 && now - m_last_state_save < 2)
+         return;
+
+      m_last_state_save = now;
+
+      SaveState();
+   }
+
+   //--- Re-establishes the box table (and its chart objects) after the
+   //--- program has been reinitialised. Call it once, after OnCreate().
+   bool RestoreState()
+   {
+      return LoadState();
+   }
 
    bool CloseCurrentBox()
    {

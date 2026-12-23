@@ -105,7 +105,7 @@ private:
       return price;
    }
 
-   //--- Boundary labels show the projected box profit at that edge.
+   //--- Boundary labels show the best / worst box profit reached so far.
    string LevelText(const SBoxData &box, const int level_index)
    {
       SBoxLevel level = box.levels[level_index];
