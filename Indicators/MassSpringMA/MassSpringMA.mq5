@@ -1,0 +1,596 @@
+//+------------------------------------------------------------------+
+//|                                                 MassSpringMA.mq5 |
+//|                                  Copyright 2026, MetaQuotes Ltd. |
+//|                                             https://www.mql5.com |
+//+------------------------------------------------------------------+
+#property copyright "Copyright 2026, MetaQuotes Ltd."
+#property link      "https://www.mql5.com"
+#property version   "1.10"
+#property strict
+
+//+------------------------------------------------------------------+
+//| MassSpringMA.mq5                                                 |
+//+------------------------------------------------------------------+
+#property indicator_chart_window
+#property indicator_buffers 1
+#property indicator_plots   1
+
+#property indicator_label1  "MassSpringMA"
+#property indicator_type1   DRAW_LINE
+#property indicator_color1  clrDodgerBlue
+#property indicator_width1  2
+
+#include <MassSpringMA\MassSpringMA.mqh>
+
+
+//+------------------------------------------------------------------+
+//| Inputs                                                           |
+//+------------------------------------------------------------------+
+
+enum ENUM_MASS_SPRING_SOURCE
+{
+   SOURCE_TICK,
+   SOURCE_CANDLE
+};
+
+enum ENUM_MASS_SPRING_TIMEFRAME
+{
+   TIMEFRAME_M1,
+   TIMEFRAME_CHART
+};
+
+input group "=== Data Source ==="
+
+input ENUM_MASS_SPRING_SOURCE InpSource = SOURCE_CANDLE;
+input ENUM_MASS_SPRING_TIMEFRAME InpTimeframe = TIMEFRAME_CHART;
+
+input group "=== Mass Spring Parameters ==="
+
+input double InpMass      = 1.0;
+input double InpStiffness = 0.1;
+input double InpDamping   = 0.5;
+
+input group "=== Display ==="
+
+input color InpColor = clrDodgerBlue;
+input int   InpWidth = 2;
+
+//+------------------------------------------------------------------+
+//| Keyboard step sizes                                              |
+//+------------------------------------------------------------------+
+
+#define MASS_STEP      0.1
+#define STIFFNESS_STEP 0.01
+#define DAMPING_STEP   0.05
+
+#define MIN_MASS       0.1
+
+//--- Integrator limits (tick mode).
+//    A single sub-step never exceeds SPRING_MAX_SUBSTEP of a source bar,
+//    and a tick gap never advances the spring more than SPRING_MAX_GAP.
+#define SPRING_MAX_SUBSTEP 0.25
+#define SPRING_MAX_GAP     4.0
+
+//+------------------------------------------------------------------+
+//| Global Variables                                                 |
+//+------------------------------------------------------------------+
+
+double Buffer[];
+
+CMassSpringMA Spring;
+
+datetime LastSourceTime = 0;
+
+//--- Tick mode state
+datetime TickBarTime = 0;   // Source bar currently being integrated
+long     TickLastMsc = 0;   // Last processed tick time in milliseconds
+
+//--- Runtime parameters
+double CurrentMass;
+double CurrentStiffness;
+double CurrentDamping;
+
+//--- Keyboard state
+bool NPressed = false;
+
+//+------------------------------------------------------------------+
+//| Update Mass Spring parameters                                    |
+//+------------------------------------------------------------------+
+
+void UpdateParameters()
+{
+   Spring.SetMass(CurrentMass);
+   Spring.SetStiffness(CurrentStiffness);
+   Spring.SetDamping(CurrentDamping);
+
+   // Force recalculation on the next tick so the new parameters become visible.
+   LastSourceTime = 0;
+   TickBarTime    = 0;
+   TickLastMsc    = 0;
+
+   UpdateStatus();
+}
+
+//+------------------------------------------------------------------+
+//| Display Mass Spring status                                       |
+//+------------------------------------------------------------------+
+
+void UpdateStatus()
+{
+   Comment(
+      "MASS SPRING MA\n",
+      "==============================\n",
+      "Mass      : ", DoubleToString(CurrentMass, 2), "\n",
+      "Damping   : ", DoubleToString(CurrentDamping, 2), "\n",
+      "Stiffness : ", DoubleToString(CurrentStiffness, 2), "\n",
+      "\n",
+      "Position  : ", DoubleToString(Spring.Value(), _Digits), "\n",
+      "Velocity  : ", DoubleToString(Spring.Velocity(), _Digits), "\n",
+      "\n",
+      "------------------------------\n",
+      "M / N+M : Change Mass\n",
+      "D / N+D : Change Damping\n",
+      "S / N+S : Change Stiffness\n",
+      "Hold N to decrease"
+   );
+}
+
+//+------------------------------------------------------------------+
+//| Initialization                                                   |
+//+------------------------------------------------------------------+
+
+int OnInit()
+{
+   SetIndexBuffer(0, Buffer, INDICATOR_DATA);
+   ArraySetAsSeries(Buffer, true);
+
+   PlotIndexSetInteger(0, PLOT_LINE_COLOR, InpColor);
+   PlotIndexSetInteger(0, PLOT_LINE_WIDTH, InpWidth);
+
+   IndicatorSetString(
+      INDICATOR_SHORTNAME,
+      "Mass Spring MA"
+   );
+
+   //--- Initialize runtime parameters
+   CurrentMass      = MathMax(MIN_MASS, InpMass);
+   CurrentStiffness = MathMax(0.0, InpStiffness);
+   CurrentDamping   = MathMax(0.0, InpDamping);
+
+   Spring.Configure(
+      CurrentMass,
+      CurrentStiffness,
+      CurrentDamping
+   );
+
+   LastSourceTime = 0;
+   TickBarTime    = 0;
+   TickLastMsc    = 0;
+
+   UpdateStatus();
+
+   return INIT_SUCCEEDED;
+}
+
+//+------------------------------------------------------------------+
+//| Keyboard events                                                  |
+//+------------------------------------------------------------------+
+
+void OnChartEvent(
+   const int id,
+   const long &lparam,
+   const double &dparam,
+   const string &sparam
+)
+{
+   int key = (int)lparam;
+
+   //--- N pressed
+   if(id == CHARTEVENT_KEYDOWN && key == 'N')
+   {
+      NPressed = true;
+      UpdateStatus();
+      return;
+   }
+
+   //--- N released
+   if(id == CHARTEVENT_KEYUP && key == 'N')
+   {
+      NPressed = false;
+      UpdateStatus();
+      return;
+   }
+
+   if(id != CHARTEVENT_KEYDOWN)
+      return;
+
+   //--- Ignore keyboard auto-repeat
+   if(dparam > 1)
+      return;
+
+   int change = NPressed ? -1 : 1;
+
+   bool changed = true;
+
+   switch(key)
+   {
+      case 'M':
+         CurrentMass = MathMax(
+            MIN_MASS,
+            CurrentMass + change * MASS_STEP
+         );
+         break;
+
+      case 'D':
+         CurrentDamping = MathMax(
+            0.0,
+            CurrentDamping + change * DAMPING_STEP
+         );
+         break;
+
+      case 'S':
+         CurrentStiffness = MathMax(
+            0.0,
+            CurrentStiffness + change * STIFFNESS_STEP
+         );
+         break;
+
+      default:
+         changed = false;
+         break;
+   }
+
+   if(changed)
+      UpdateParameters();
+}
+
+//+------------------------------------------------------------------+
+//| Deinitialization                                                 |
+//+------------------------------------------------------------------+
+
+void OnDeinit(const int reason)
+{
+   Comment("");
+}
+
+//+------------------------------------------------------------------+
+//| Candle Price                                                     |
+//+------------------------------------------------------------------+
+
+double GetCandlePrice(const MqlRates &candle)
+{
+   if(candle.close >= candle.open)
+      return (candle.close + candle.high) / 2.0;
+
+   return (candle.close + candle.low) / 2.0;
+}
+
+//+------------------------------------------------------------------+
+//| Timeframe that drives the simulation                             |
+//+------------------------------------------------------------------+
+
+ENUM_TIMEFRAMES ResolveSourceTimeframe()
+{
+   if(InpTimeframe == TIMEFRAME_M1)
+      return PERIOD_M1;
+
+   return (ENUM_TIMEFRAMES)_Period;
+}
+
+//+------------------------------------------------------------------+
+//| Advance the spring by dt source-bar units                        |
+//|                                                                  |
+//| dt is split into sub-steps so that a large tick gap cannot make   |
+//| the explicit integrator diverge. Total applied time is preserved. |
+//+------------------------------------------------------------------+
+
+void AdvanceSpring(const double target, double dt)
+{
+   if(dt <= 0.0 || !MathIsValidNumber(dt))
+      return;
+
+   if(dt > SPRING_MAX_GAP)
+      dt = SPRING_MAX_GAP;
+
+   double remaining = dt;
+
+   while(remaining > 1e-12)
+   {
+      double step = MathMin(remaining, SPRING_MAX_SUBSTEP);
+
+      Spring.Update(target, step);
+
+      remaining -= step;
+   }
+}
+
+//+------------------------------------------------------------------+
+//| Rebuild the spring chain over completed source bars (tick mode)   |
+//|                                                                  |
+//| The chain uses one dt = 1.0 step per completed bar, exactly like  |
+//| SOURCE_CANDLE, so both modes agree at every bar boundary.         |
+//+------------------------------------------------------------------+
+
+bool RebuildTickHistory(
+   const int rates_total,
+   const datetime &time[],
+   const ENUM_TIMEFRAMES source_tf
+)
+{
+   ArrayInitialize(Buffer, EMPTY_VALUE);
+   Spring.Reset();
+
+   int total_bars = Bars(_Symbol, source_tf);
+
+   if(total_bars < 2)
+      return false;
+
+   MqlRates source[];
+
+   ArraySetAsSeries(source, true);
+
+   int copied = CopyRates(
+      _Symbol,
+      source_tf,
+      0,
+      total_bars,
+      source
+   );
+
+   if(copied < 2)
+      return false;
+
+   double spring_values[];
+
+   ArrayResize(spring_values, copied);
+   ArraySetAsSeries(spring_values, true);
+
+   ArrayInitialize(spring_values, EMPTY_VALUE);
+
+   // Oldest to newest, completed bars only (index 0 is still forming).
+   for(int i = copied - 1; i >= 1; i--)
+   {
+      double price = GetCandlePrice(source[i]);
+
+      spring_values[i] = Spring.Update(price, 1.0);
+   }
+
+   // Current bar inherits the last completed value until ticks refine it.
+   spring_values[0] = spring_values[1];
+
+   for(int i = rates_total - 1; i >= 0; i--)
+   {
+      int shift = iBarShift(
+         _Symbol,
+         source_tf,
+         time[i],
+         false
+      );
+
+      if(shift >= 0 && shift < copied)
+         Buffer[i] = spring_values[shift];
+   }
+
+   return true;
+}
+
+//+------------------------------------------------------------------+
+//| Calculate                                                        |
+//+------------------------------------------------------------------+
+
+int OnCalculate(
+   const int rates_total,
+   const int prev_calculated,
+   const datetime &time[],
+   const double &open[],
+   const double &high[],
+   const double &low[],
+   const double &close[],
+   const long &tick_volume[],
+   const long &volume[],
+   const int &spread[]
+)
+{
+   if(rates_total < 2)
+      return 0;
+
+   ArraySetAsSeries(time, true);
+
+   //===============================================================
+   // TICK MODE
+   //
+   // The spring is integrated on the real tick timeline, but time is
+   // expressed in source-bar units:
+   //    dt = elapsed_seconds / PeriodSeconds(source_tf)
+   // One completed bar therefore advances the spring by ~1.0, exactly
+   // like SOURCE_CANDLE, while the curve also moves inside the bar.
+   //
+   // History is rebuilt from completed bars only, so a full
+   // recalculation (history load, timeframe change, template load)
+   // does not wipe the past.
+   //===============================================================
+
+   if(InpSource == SOURCE_TICK)
+   {
+      ENUM_TIMEFRAMES source_tf = ResolveSourceTimeframe();
+      int period_seconds        = PeriodSeconds(source_tf);
+
+      if(period_seconds <= 0)
+         return prev_calculated;
+
+      MqlTick tick;
+
+      if(!SymbolInfoTick(_Symbol, tick))
+         return prev_calculated;
+
+      datetime bar_time = iTime(_Symbol, source_tf, 0);
+
+      if(bar_time == 0)
+         return prev_calculated;
+
+      //--- Full recalculation or first tick of a new source bar.
+      if(prev_calculated == 0 || bar_time != TickBarTime)
+      {
+         if(!RebuildTickHistory(rates_total, time, source_tf))
+            return prev_calculated;
+
+         TickBarTime = bar_time;
+         TickLastMsc = (long)bar_time * 1000;
+      }
+
+      //--- Integrate every tick received since the previous calculation.
+      if(TickLastMsc <= 0)
+         TickLastMsc = (long)bar_time * 1000;
+
+      if(tick.time_msc > TickLastMsc)
+      {
+         MqlTick ticks[];
+
+         int copied_ticks = CopyTicksRange(
+            _Symbol,
+            ticks,
+            COPY_TICKS_ALL,
+            TickLastMsc + 1,
+            tick.time_msc
+         );
+
+         long processed_msc = TickLastMsc;
+
+         for(int k = 0; k < copied_ticks; k++)
+         {
+            if(ticks[k].bid <= 0.0)
+               continue;
+
+            // Ignore out-of-order or duplicated stamps.
+            if(ticks[k].time_msc <= processed_msc)
+               continue;
+
+            double elapsed_seconds =
+               (double)(ticks[k].time_msc - processed_msc) / 1000.0;
+
+            AdvanceSpring(
+               ticks[k].bid,
+               elapsed_seconds / (double)period_seconds
+            );
+
+            processed_msc = ticks[k].time_msc;
+         }
+
+         TickLastMsc = processed_msc;
+      }
+
+      Buffer[0] = Spring.Value();
+
+      UpdateStatus();
+
+      return rates_total;
+   }
+
+   //===============================================================
+   // CANDLE MODE
+   //===============================================================
+
+   ENUM_TIMEFRAMES source_tf = ResolveSourceTimeframe();
+
+   datetime current_source_time =
+      iTime(_Symbol, source_tf, 0);
+
+   if(current_source_time == 0)
+      return prev_calculated;
+
+   // Recalculate only when a new source candle appears.
+   if(prev_calculated > 0 &&
+      current_source_time == LastSourceTime)
+   {
+      return rates_total;
+   }
+
+   LastSourceTime = current_source_time;
+
+   Spring.Reset();
+
+   int total_bars = Bars(_Symbol, source_tf);
+
+   if(total_bars < 2)
+      return prev_calculated;
+
+   MqlRates source[];
+
+   ArraySetAsSeries(source, true);
+
+   int copied = CopyRates(
+      _Symbol,
+      source_tf,
+      0,
+      total_bars,
+      source
+   );
+
+   if(copied < 2)
+      return prev_calculated;
+
+   //===============================================================
+   // MASS-SPRING CALCULATION
+   //===============================================================
+
+   double spring_values[];
+
+   ArrayResize(spring_values, copied);
+   ArraySetAsSeries(spring_values, true);
+
+   ArrayInitialize(spring_values, EMPTY_VALUE);
+
+   // Oldest to newest.
+   // Exclude the currently forming candle (index 0).
+
+   for(int i = copied - 1; i >= 1; i--)
+   {
+      double price = GetCandlePrice(source[i]);
+
+      spring_values[i] = Spring.Update(price);
+   }
+
+   // Current candle displays the latest completed value.
+   spring_values[0] = spring_values[1];
+
+   //===============================================================
+   // MAP SOURCE VALUES TO CHART
+   //===============================================================
+
+   ArrayInitialize(Buffer, EMPTY_VALUE);
+
+   for(int i = rates_total - 1; i >= 0; i--)
+   {
+      int shift = iBarShift(
+         _Symbol,
+         source_tf,
+         time[i],
+         false
+      );
+
+      if(shift >= 0 && shift < copied)
+         Buffer[i] = spring_values[shift];
+   }
+
+   UpdateStatus();
+
+   return rates_total;
+}
+
+//+------------------------------------------------------------------+
+/*
+Parameter tuning
+The parameters interact with each other. These are starting points for experimentation, 
+not universal presets.
+
+Profile        Mass  Stiffness   Damping
+Smooth         1.0   0.05        0.8
+Balanced       1.0	0.15        0.5
+Responsive     1.0	0.4         0.5
+Oscillating    1.0	0.5         0.1
+
+Important: This is a discrete simulation with a fixed time step. 
+Large stiffness and low damping can make the numerical integration unstable. 
+Start with small stiffness values.
+
+*/
