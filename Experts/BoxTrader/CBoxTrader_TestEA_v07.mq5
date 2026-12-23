@@ -43,6 +43,14 @@ input EBoxExitMode InpInitialExitMode = EXIT_BY_BOUNDARY;
 input double InpBoxStopLost           = 2.0;
 input double InpBoxTargetProfit       = 10.0;
 
+//+------------------------------------------------------------------+
+//| Backtest                                                         |
+//+------------------------------------------------------------------+
+input group "=== Backtest ==="
+//--- A UI-less backtest can never plant a box, so this input plants
+//--- one box at initialization.
+input bool InpPlantOnStart           = false;
+
 input group "=== Indicator Settings ==="
 
 
@@ -99,6 +107,13 @@ ulong g_last_boundary_press_ms = 0;
 int g_pending_levels_mode = -1;
 
 EBoxExitMode g_exit_mode = EXIT_BY_BOUNDARY;
+
+//--- Tester awareness. A non-visual tester run has no usable chart UI,
+//--- and a per-tick status panel would dominate the run time.
+bool     g_is_tester        = false;
+bool     g_interactive      = true;
+datetime g_status_bar       = 0;
+datetime g_status_operation = 0;
 
 //+------------------------------------------------------------------+
 //| Helpers                                                          |
@@ -329,6 +344,22 @@ void UpdateButtons()
 
 void UpdateStatus()
 {
+   if(!g_interactive)
+      return;
+
+   //--- In the tester the panel is rebuilt once per bar and after every
+   //--- operation; a per-tick rebuild would dominate the run time.
+   if(g_is_tester)
+   {
+      datetime bar = iTime(_Symbol, _Period, 0);
+
+      if(bar == g_status_bar && g_last_operation_time == g_status_operation)
+         return;
+
+      g_status_bar       = bar;
+      g_status_operation = g_last_operation_time;
+   }
+
    SBoxData box;
    bool has_box = GetCurrentBox(box);
 
@@ -647,6 +678,9 @@ int OnInit()
       InpBoxTargetProfit
    );
 
+   g_is_tester   = (MQLInfoInteger(MQL_TESTER) != 0);
+   g_interactive = (!g_is_tester) || (MQLInfoInteger(MQL_VISUAL_MODE) != 0);
+
    //--- A timeframe / symbol / template change re-runs OnInit(). Restore the
    //--- box that is still open on the account instead of starting empty,
    //--- otherwise the next key press would plant a second box.
@@ -660,7 +694,12 @@ int OnInit()
       g_last_operation = "Box state restored";
    }
 
-   if(!CreateButtons())
+   //--- A UI-less backtest can never plant a box, so the optional input
+   //--- does it once per run.
+   if(InpPlantOnStart && !HasActiveTrades())
+      PlaceBox();
+
+   if(g_interactive && !CreateButtons())
       return INIT_FAILED;
 
    CreateIndicators();
@@ -678,7 +717,9 @@ int OnInit()
    }
 
    Print("CBoxTrader Test EA initialized. Symbol=", g_symbol,
-         " Magic=", InpMagicNumber);
+         " Magic=", InpMagicNumber,
+         " Tester=", g_is_tester,
+         " Interactive=", g_interactive);
 
    return INIT_SUCCEEDED;
 }
@@ -719,6 +760,9 @@ void OnChartEvent(const int id,
                   const double &dparam,
                   const string &sparam)
 {
+   if(!g_interactive)
+      return;
+
    if(id == CHARTEVENT_OBJECT_CLICK)
    {
       HandleButtonClick(sparam);

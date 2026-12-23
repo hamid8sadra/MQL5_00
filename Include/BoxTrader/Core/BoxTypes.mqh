@@ -31,10 +31,14 @@ enum EBoxExitMode
 
 enum EBoxLevelsMode
 {
-   MODE_0 = 0, // SELL_STOP below and BUY_STOP above PRICE_ZERO
-   MODE_1 = 1, // BUY_STOP above PRICE_ZERO
-   MODE_2 = 2, // SELL_STOP below PRICE_ZERO
-   MODE_3 = 3  // MODE_1 ladder + upper boundary, MODE_2 ladder + lower boundary
+   MODE_0 = 0, 
+   // SELL_STOP below and BUY_STOP above PRICE_ZERO
+   MODE_1 = 1, 
+   // BUY_STOP above PRICE_ZERO
+   MODE_2 = 2, 
+   // SELL_STOP below PRICE_ZERO
+   MODE_3 = 3  
+   // MODE_1 ladder + upper boundary, MODE_2 ladder + lower boundary
 };
 
 //--- MODE_3 combines the two one-sided modes in one box:

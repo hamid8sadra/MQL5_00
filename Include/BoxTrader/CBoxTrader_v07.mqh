@@ -73,9 +73,59 @@ private:
    //--- Last time the box table was mirrored to the state file
    datetime m_last_state_save;
 
+   //--- Tester awareness. The Strategy Tester keeps symbol and timeframe
+   //--- fixed and re-runs OnInit() for every pass, so the on-disk box table
+   //--- and the per-tick chart redraws are pure overhead there. Outside the
+   //--- tester m_tester_mode stays false, so live/demo behaviour is unchanged.
+   bool     m_tester_mode;    // running inside the Strategy Tester
+   bool     m_tester_draw;    // chart objects are wanted inside the tester
+   bool     m_draw_requested; // drawing as requested by the caller
+
+   //--- Last bar and last status the visuals were refreshed for (tester throttle)
+   datetime   m_visual_bar;
+   EBoxStatus m_visual_status;
+
+   //--- Drawing runs when the caller asked for it and, inside the tester,
+   //--- only when drawing in the tester was explicitly left enabled.
+   bool DrawingEnabled()
+   {
+      return m_draw_requested && (!m_tester_mode || m_tester_draw);
+   }
+
+   void ApplyDrawState()
+   {
+      m_painter.SetDrawLines(DrawingEnabled());
+   }
+
    //+--------------------------------------------------------------+
    //| Box data helpers                                             |
    //+--------------------------------------------------------------+
+
+   //--- Refreshes the box visuals. Inside the tester the per-tick chart object
+   //--- churn is the dominant cost, so the refresh is throttled to one per bar
+   //--- and to every status change. The drawing itself is unchanged.
+   void UpdateBoxVisual(const int index)
+   {
+      if(!DrawingEnabled())
+         return;
+
+      if(m_tester_mode)
+      {
+         datetime bar = iTime(m_boxes[index].symbol, PERIOD_CURRENT, 0);
+
+         //--- bar <= 0 means the symbol has no history yet: do not throttle.
+         if(bar > 0 && bar == m_visual_bar &&
+            m_boxes[index].box_status == m_visual_status)
+         {
+            return;
+         }
+
+         m_visual_bar    = bar;
+         m_visual_status = m_boxes[index].box_status;
+      }
+
+      m_painter.UpdateVisual(m_boxes[index]);
+   }
 
    void InitializeBox(SBoxData &box)
    {
@@ -1286,7 +1336,7 @@ private:
          CloseBoxTrades(box_index);
       }
 
-      m_painter.UpdateVisual(m_boxes[box_index]);
+      UpdateBoxVisual(box_index);
 
       if(HasActiveTrades(box_index))
          return;
@@ -1360,6 +1410,12 @@ public:
       m_default_box_stop_lost     = 0.0;
       m_default_box_target_profit = 0.0;
 
+      m_tester_mode    = false;
+      m_tester_draw    = false;
+      m_draw_requested = true;
+      m_visual_bar     = 0;
+      m_visual_status  = BOX_STATUS_NULL;
+
       m_show_history = true;
 
       m_history_size = 10;
@@ -1418,7 +1474,14 @@ public:
                           box_border_width,
                           box_font_size);
 
-      m_painter.SetDrawLines(draw_lines);
+      m_draw_requested = draw_lines;
+
+      //--- Tester detection is automatic; SetTesterMode() and SetTesterDraw()
+      //--- let the EA override it after OnCreate().
+      m_tester_mode = (MQLInfoInteger(MQL_TESTER) != 0);
+      m_tester_draw = (MQLInfoInteger(MQL_VISUAL_MODE) != 0);
+
+      ApplyDrawState();
 
       m_show_history = show_history;
 
@@ -1612,9 +1675,10 @@ public:
 
    void SetDrawLines(const bool value)
    {
-      m_painter.SetDrawLines(value);
+      m_draw_requested = value;
+      ApplyDrawState();
 
-      if(!value)
+      if(!DrawingEnabled())
       {
          for(int i = 0; i < m_capacity; i++)
             if(m_boxes[i].created_time > 0)
@@ -1634,7 +1698,41 @@ public:
 
    bool GetDrawLines()
    {
-      return m_painter.DrawLines();
+      return m_draw_requested;
+   }
+
+   //+--------------------------------------------------------------+
+   //| Tester mode                                                  |
+   //+--------------------------------------------------------------+
+
+   //--- The Strategy Tester is detected automatically inside OnCreate().
+   //--- These setters let an EA override that detection.
+   void SetTesterMode(const bool value)
+   {
+      m_tester_mode = value;
+      m_visual_bar  = 0;
+
+      ApplyDrawState();
+   }
+
+   bool IsTesterMode()
+   {
+      return m_tester_mode;
+   }
+
+   //--- Chart objects inside the tester. Defaults to the visual-mode flag;
+   //--- disabling them is the single biggest backtest speed-up.
+   void SetTesterDraw(const bool value)
+   {
+      m_tester_draw = value;
+      m_visual_bar  = 0;
+
+      ApplyDrawState();
+   }
+
+   bool GetTesterDraw()
+   {
+      return m_tester_draw;
    }
 
    void SetShowHistory(const bool value)
@@ -1862,6 +1960,12 @@ public:
    //--- template change does not lose an open box.
    void FlushState(const bool force = false)
    {
+      //--- The tester keeps symbol and timeframe fixed and re-runs OnInit()
+      //--- for every pass, so the state file costs disk time and would leak
+      //--- one pass into the next one.
+      if(m_tester_mode)
+         return;
+
       if(!force && !m_has_pending_box && !m_has_placed_box &&
          !HasHistoryBoxes())
       {
@@ -1882,6 +1986,11 @@ public:
    //--- program has been reinitialised. Call it once, after OnCreate().
    bool RestoreState()
    {
+      //--- Nothing to restore in the tester: every pass starts with an empty
+      //--- box table, and reading a previous run would corrupt it.
+      if(m_tester_mode)
+         return false;
+
       return LoadState();
    }
 
