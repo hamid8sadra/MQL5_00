@@ -5,19 +5,19 @@
 //+------------------------------------------------------------------+
 #property copyright "Copyright 2026, MetaQuotes Ltd."
 #property link      "https://www.mql5.com"
-#property version   "1.10"
+#property version   "1.15"
 #property strict
 
 //+------------------------------------------------------------------+
 //| MassSpringMA.mq5                                                 |
 //+------------------------------------------------------------------+
 #property indicator_chart_window
-#property indicator_buffers 1
+#property indicator_buffers 2
 #property indicator_plots   1
 
 #property indicator_label1  "MassSpringMA"
-#property indicator_type1   DRAW_LINE
-#property indicator_color1  clrDodgerBlue
+#property indicator_type1   DRAW_COLOR_LINE
+#property indicator_color1  clrDarkGray,clrDodgerBlue,clrDarkOrange
 #property indicator_width1  2
 
 #include <MassSpringMA\MassSpringMA.mqh>
@@ -39,9 +39,17 @@ enum ENUM_MASS_SPRING_TIMEFRAME
    TIMEFRAME_CHART
 };
 
+enum ENUM_MASS_SPRING_MODE
+{
+   MODE_FIXED,   // fixed inputs
+   // FIXED - fixed inputs, no keyboard, no chart comment
+   MODE_INTERACTIVE    // keyboard tuning
+   // INTERACTIVE - keyboard tuning and on-chart status comment
+};
+
 input group "=== Data Source ==="
 
-input ENUM_MASS_SPRING_SOURCE InpSource = SOURCE_CANDLE;
+input ENUM_MASS_SPRING_SOURCE InpSource = SOURCE_TICK;
 input ENUM_MASS_SPRING_TIMEFRAME InpTimeframe = TIMEFRAME_CHART;
 
 input group "=== Mass Spring Parameters ==="
@@ -52,8 +60,16 @@ input double InpDamping   = 0.5;
 
 input group "=== Display ==="
 
-input color InpColor = clrDodgerBlue;
 input int   InpWidth = 2;
+
+input group "=== Velocity Colors ==="
+
+input double InpVelocityThreshold   = 0.50;   // Velocity threshold (only positive)
+input double InpVelocityGrayPercent = 50.0;   // Gray threshold (%) (only positive)
+
+input group "=== Interaction ==="
+
+input ENUM_MASS_SPRING_MODE InpMode = MODE_INTERACTIVE;
 
 //+------------------------------------------------------------------+
 //| Keyboard step sizes                                              |
@@ -62,8 +78,12 @@ input int   InpWidth = 2;
 #define MASS_STEP      0.1
 #define STIFFNESS_STEP 0.01
 #define DAMPING_STEP   0.05
+#define VELOCITY_STEP  0.05
+#define GRAY_STEP      0.05
 
 #define MIN_MASS       0.1
+#define MIN_VELOCITY   0.0
+#define MIN_GRAY       0.0
 
 //--- Integrator limits (tick mode).
 //    A single sub-step never exceeds SPRING_MAX_SUBSTEP of a source bar,
@@ -76,6 +96,12 @@ input int   InpWidth = 2;
 //+------------------------------------------------------------------+
 
 double Buffer[];
+double ColorBuffer[];
+
+//--- Velocity color indexes (order follows indicator_color1)
+#define COLOR_IDX_GRAY   0
+#define COLOR_IDX_BLUE   1
+#define COLOR_IDX_ORANGE 2
 
 CMassSpringMA Spring;
 
@@ -89,6 +115,11 @@ long     TickLastMsc = 0;   // Last processed tick time in milliseconds
 double CurrentMass;
 double CurrentStiffness;
 double CurrentDamping;
+
+//--- Velocity color thresholds (sanitized in OnInit)
+double VelocityThreshold;
+double VelocityGrayLevel;
+double VelocityGrayFactor;
 
 //--- Keyboard state
 bool NPressed = false;
@@ -112,6 +143,45 @@ void UpdateParameters()
 }
 
 //+------------------------------------------------------------------+
+//| Redraw the colored chain after a coloring change                 |
+//+------------------------------------------------------------------+
+
+void ForceRecalculation()
+{
+   // Colors are rebuilt from stored velocities; no re-integration.
+   LastSourceTime = 0;
+   TickBarTime    = 0;
+   TickLastMsc    = 0;
+
+   UpdateStatus();
+}
+
+//+------------------------------------------------------------------+
+//| Update the velocity threshold (coloring only)                     |
+//+------------------------------------------------------------------+
+
+void UpdateVelocityThreshold()
+{
+   VelocityGrayLevel = VelocityThreshold * VelocityGrayFactor;
+
+   ForceRecalculation();
+}
+
+//+------------------------------------------------------------------+
+//| Update the gray level with the L key (coloring only)              |
+//+------------------------------------------------------------------+
+
+void UpdateVelocityGray()
+{
+   // Keep the gray/threshold ratio, so a later 'V' rescales the band.
+   VelocityGrayFactor = (VelocityThreshold > 0.0)
+      ? VelocityGrayLevel / VelocityThreshold
+      : 0.0;
+
+   ForceRecalculation();
+}
+
+//+------------------------------------------------------------------+
 //| Display Mass Spring status                                       |
 //+------------------------------------------------------------------+
 
@@ -127,10 +197,15 @@ void UpdateStatus()
       "Position  : ", DoubleToString(Spring.Value(), _Digits), "\n",
       "Velocity  : ", DoubleToString(Spring.Velocity(), _Digits), "\n",
       "\n",
+      "Vel Thresh: ", DoubleToString(VelocityThreshold, 2), "\n",
+      "Vel Gray  : ", DoubleToString(VelocityGrayLevel, 2), "\n",
+      "\n",
       "------------------------------\n",
       "M / N+M : Change Mass\n",
       "D / N+D : Change Damping\n",
       "S / N+S : Change Stiffness\n",
+      "V / N+V : Change Vel Thresh\n",
+      "L / N+L : Change Vel Gray\n",
       "Hold N to decrease"
    );
 }
@@ -144,7 +219,10 @@ int OnInit()
    SetIndexBuffer(0, Buffer, INDICATOR_DATA);
    ArraySetAsSeries(Buffer, true);
 
-   PlotIndexSetInteger(0, PLOT_LINE_COLOR, InpColor);
+   SetIndexBuffer(1, ColorBuffer, INDICATOR_COLOR_INDEX);
+   ArraySetAsSeries(ColorBuffer, true);
+
+   PlotIndexSetInteger(0, PLOT_COLOR_INDEXES, 3);
    PlotIndexSetInteger(0, PLOT_LINE_WIDTH, InpWidth);
 
    IndicatorSetString(
@@ -157,6 +235,11 @@ int OnInit()
    CurrentStiffness = MathMax(0.0, InpStiffness);
    CurrentDamping   = MathMax(0.0, InpDamping);
 
+   //--- Sanitize velocity color thresholds
+   VelocityThreshold  = MathMax(MIN_VELOCITY, InpVelocityThreshold);
+   VelocityGrayFactor = MathMin(100.0, MathMax(0.0, InpVelocityGrayPercent)) / 100.0;
+   VelocityGrayLevel  = VelocityThreshold * VelocityGrayFactor;
+
    Spring.Configure(
       CurrentMass,
       CurrentStiffness,
@@ -167,7 +250,8 @@ int OnInit()
    TickBarTime    = 0;
    TickLastMsc    = 0;
 
-   UpdateStatus();
+   if(InpMode == MODE_INTERACTIVE)
+      UpdateStatus();
 
    return INIT_SUCCEEDED;
 }
@@ -183,6 +267,10 @@ void OnChartEvent(
    const string &sparam
 )
 {
+   //--- Keyboard interaction exists in MANUAL mode only.
+   if(InpMode != MODE_INTERACTIVE)
+      return;
+
    int key = (int)lparam;
 
    //--- N pressed
@@ -235,12 +323,37 @@ void OnChartEvent(
          );
          break;
 
+      case 'V':
+         VelocityThreshold = MathMax(
+            MIN_VELOCITY,
+            VelocityThreshold + change * VELOCITY_STEP
+         );
+         break;
+
+      case 'L':
+         VelocityGrayLevel = MathMin(
+            VelocityThreshold,
+            MathMax(
+               MIN_GRAY,
+               VelocityGrayLevel + change * GRAY_STEP
+            )
+         );
+         break;
+
       default:
          changed = false;
          break;
    }
 
-   if(changed)
+   if(!changed)
+      return;
+
+   //--- Velocity thresholds only change the coloring, not the spring.
+   if(key == 'V')
+      UpdateVelocityThreshold();
+   else if(key == 'L')
+      UpdateVelocityGray();
+   else
       UpdateParameters();
 }
 
@@ -275,6 +388,25 @@ ENUM_TIMEFRAMES ResolveSourceTimeframe()
       return PERIOD_M1;
 
    return (ENUM_TIMEFRAMES)_Period;
+}
+
+//+------------------------------------------------------------------+
+//| Color index for a spring velocity                                |
+//|                                                                  |
+//| 0 = below gray level, 1 = gray level..threshold, 2 = threshold+. |
+//+------------------------------------------------------------------+
+
+int VelocityColorIndex(const double velocity)
+{
+   double speed = MathAbs(velocity);
+
+   if(speed >= VelocityThreshold)
+      return COLOR_IDX_ORANGE;
+
+   if(speed < VelocityGrayLevel)
+      return COLOR_IDX_GRAY;
+
+   return COLOR_IDX_BLUE;
 }
 
 //+------------------------------------------------------------------+
@@ -318,6 +450,7 @@ bool RebuildTickHistory(
 )
 {
    ArrayInitialize(Buffer, EMPTY_VALUE);
+   ArrayInitialize(ColorBuffer, 0);
    Spring.Reset();
 
    int total_bars = Bars(_Symbol, source_tf);
@@ -341,11 +474,16 @@ bool RebuildTickHistory(
       return false;
 
    double spring_values[];
+   double spring_speed[];
 
    ArrayResize(spring_values, copied);
    ArraySetAsSeries(spring_values, true);
 
+   ArrayResize(spring_speed, copied);
+   ArraySetAsSeries(spring_speed, true);
+
    ArrayInitialize(spring_values, EMPTY_VALUE);
+   ArrayInitialize(spring_speed, 0.0);
 
    // Oldest to newest, completed bars only (index 0 is still forming).
    for(int i = copied - 1; i >= 1; i--)
@@ -353,10 +491,12 @@ bool RebuildTickHistory(
       double price = GetCandlePrice(source[i]);
 
       spring_values[i] = Spring.Update(price, 1.0);
+      spring_speed[i]  = Spring.Velocity();
    }
 
    // Current bar inherits the last completed value until ticks refine it.
    spring_values[0] = spring_values[1];
+   spring_speed[0]  = spring_speed[1];
 
    for(int i = rates_total - 1; i >= 0; i--)
    {
@@ -368,7 +508,10 @@ bool RebuildTickHistory(
       );
 
       if(shift >= 0 && shift < copied)
-         Buffer[i] = spring_values[shift];
+      {
+         Buffer[i]      = spring_values[shift];
+         ColorBuffer[i] = (double)VelocityColorIndex(spring_speed[shift]);
+      }
    }
 
    return true;
@@ -479,9 +622,11 @@ int OnCalculate(
          TickLastMsc = processed_msc;
       }
 
-      Buffer[0] = Spring.Value();
+      Buffer[0]      = Spring.Value();
+      ColorBuffer[0] = (double)VelocityColorIndex(Spring.Velocity());
 
-      UpdateStatus();
+      if(InpMode == MODE_INTERACTIVE)
+         UpdateStatus();
 
       return rates_total;
    }
@@ -534,11 +679,16 @@ int OnCalculate(
    //===============================================================
 
    double spring_values[];
+   double spring_speed[];
 
    ArrayResize(spring_values, copied);
    ArraySetAsSeries(spring_values, true);
 
+   ArrayResize(spring_speed, copied);
+   ArraySetAsSeries(spring_speed, true);
+
    ArrayInitialize(spring_values, EMPTY_VALUE);
+   ArrayInitialize(spring_speed, 0.0);
 
    // Oldest to newest.
    // Exclude the currently forming candle (index 0).
@@ -548,16 +698,19 @@ int OnCalculate(
       double price = GetCandlePrice(source[i]);
 
       spring_values[i] = Spring.Update(price);
+      spring_speed[i]  = Spring.Velocity();
    }
 
    // Current candle displays the latest completed value.
    spring_values[0] = spring_values[1];
+   spring_speed[0]  = spring_speed[1];
 
    //===============================================================
    // MAP SOURCE VALUES TO CHART
    //===============================================================
 
    ArrayInitialize(Buffer, EMPTY_VALUE);
+   ArrayInitialize(ColorBuffer, 0);
 
    for(int i = rates_total - 1; i >= 0; i--)
    {
@@ -569,10 +722,14 @@ int OnCalculate(
       );
 
       if(shift >= 0 && shift < copied)
-         Buffer[i] = spring_values[shift];
+      {
+         Buffer[i]      = spring_values[shift];
+         ColorBuffer[i] = (double)VelocityColorIndex(spring_speed[shift]);
+      }
    }
 
-   UpdateStatus();
+   if(InpMode == MODE_INTERACTIVE)
+      UpdateStatus();
 
    return rates_total;
 }
