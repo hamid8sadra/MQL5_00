@@ -5,7 +5,7 @@
 //+------------------------------------------------------------------+
 #property copyright "Copyright 2026, MetaQuotes Ltd."
 #property link      "https://www.mql5.com"
-#property version   "1.15"
+#property version   "1.16"
 #property strict
 
 //+------------------------------------------------------------------+
@@ -47,16 +47,31 @@ enum ENUM_MASS_SPRING_MODE
    // INTERACTIVE - keyboard tuning and on-chart status comment
 };
 
+enum ENUM_MASS_SPRING_INPUT
+{
+   INPUT_MASS_STIFFNESS_DAMPING,   // Mass-Stiffness-Damping
+   INPUT_WAVELENGTH_DAMPING_RATIO  // Wavelength-DampingRatio
+};
+
 input group "=== Data Source ==="
 
 input ENUM_MASS_SPRING_SOURCE InpSource = SOURCE_TICK;
 input ENUM_MASS_SPRING_TIMEFRAME InpTimeframe = TIMEFRAME_CHART;
+
+input group "=== Parameter Mode ==="
+
+input ENUM_MASS_SPRING_INPUT InpInputMode = INPUT_MASS_STIFFNESS_DAMPING;
 
 input group "=== Mass Spring Parameters ==="
 
 input double InpMass      = 1.0;
 input double InpStiffness = 0.1;
 input double InpDamping   = 0.5;
+
+input group "=== Wavelength Parameters ==="
+
+input double InpWavelength   = 3.16227766016838;   // Wavelength (bars, only positive)
+input double InpDampingRatio = 0.79056941504209;   // Damping ratio (only positive)
 
 input group "=== Display ==="
 
@@ -80,10 +95,14 @@ input ENUM_MASS_SPRING_MODE InpMode = MODE_INTERACTIVE;
 #define DAMPING_STEP   0.05
 #define VELOCITY_STEP  0.05
 #define GRAY_STEP      0.05
+#define WAVELENGTH_STEP 0.1
+#define DRATIO_STEP    0.05
 
 #define MIN_MASS       0.1
 #define MIN_VELOCITY   0.0
 #define MIN_GRAY       0.0
+#define MIN_WAVELENGTH 1.0    // keeps the explicit integrator stable
+#define MIN_DRATIO     0.0
 
 //--- Integrator limits (tick mode).
 //    A single sub-step never exceeds SPRING_MAX_SUBSTEP of a source bar,
@@ -115,6 +134,8 @@ long     TickLastMsc = 0;   // Last processed tick time in milliseconds
 double CurrentMass;
 double CurrentStiffness;
 double CurrentDamping;
+double CurrentWavelength;
+double CurrentDampingRatio;
 
 //--- Velocity color thresholds (sanitized in OnInit)
 double VelocityThreshold;
@@ -125,21 +146,40 @@ double VelocityGrayFactor;
 bool NPressed = false;
 
 //+------------------------------------------------------------------+
+//| Read the effective parameters back from the spring               |
+//+------------------------------------------------------------------+
+
+void SyncRuntimeParameters()
+{
+   CurrentMass         = Spring.GetMass();
+   CurrentStiffness    = Spring.GetStiffness();
+   CurrentDamping      = Spring.GetDamping();
+   CurrentWavelength   = Spring.GetWavelength();
+   CurrentDampingRatio = Spring.GetDampingRatio();
+}
+
+//+------------------------------------------------------------------+
 //| Update Mass Spring parameters                                    |
 //+------------------------------------------------------------------+
 
 void UpdateParameters()
 {
-   Spring.SetMass(CurrentMass);
-   Spring.SetStiffness(CurrentStiffness);
-   Spring.SetDamping(CurrentDamping);
+   if(InpInputMode == INPUT_WAVELENGTH_DAMPING_RATIO)
+   {
+      Spring.SetWavelength(CurrentWavelength);
+      Spring.SetDampingRatio(CurrentDampingRatio);
+   }
+   else
+   {
+      Spring.SetMass(CurrentMass);
+      Spring.SetStiffness(CurrentStiffness);
+      Spring.SetDamping(CurrentDamping);
+   }
+
+   SyncRuntimeParameters();
 
    // Force recalculation on the next tick so the new parameters become visible.
-   LastSourceTime = 0;
-   TickBarTime    = 0;
-   TickLastMsc    = 0;
-
-   UpdateStatus();
+   ForceRecalculation();
 }
 
 //+------------------------------------------------------------------+
@@ -187,27 +227,55 @@ void UpdateVelocityGray()
 
 void UpdateStatus()
 {
-   Comment(
-      "MASS SPRING MA\n",
-      "==============================\n",
-      "Mass      : ", DoubleToString(CurrentMass, 2), "\n",
-      "Damping   : ", DoubleToString(CurrentDamping, 2), "\n",
-      "Stiffness : ", DoubleToString(CurrentStiffness, 2), "\n",
-      "\n",
-      "Position  : ", DoubleToString(Spring.Value(), _Digits), "\n",
-      "Velocity  : ", DoubleToString(Spring.Velocity(), _Digits), "\n",
-      "\n",
-      "Vel Thresh: ", DoubleToString(VelocityThreshold, 2), "\n",
-      "Vel Gray  : ", DoubleToString(VelocityGrayLevel, 2), "\n",
-      "\n",
-      "------------------------------\n",
-      "M / N+M : Change Mass\n",
-      "D / N+D : Change Damping\n",
-      "S / N+S : Change Stiffness\n",
-      "V / N+V : Change Vel Thresh\n",
-      "L / N+L : Change Vel Gray\n",
-      "Hold N to decrease"
-   );
+   string text =
+      "MASS SPRING MA\n"
+      "==============================\n";
+
+   if(InpInputMode == INPUT_WAVELENGTH_DAMPING_RATIO)
+   {
+      text += "Mode      : Wavelength-DampingRatio\n";
+   text += "\n";
+      text += "Wavelength: " + DoubleToString(CurrentWavelength, 2) + "\n";
+      text += "Damp Ratio: " + DoubleToString(CurrentDampingRatio, 3) + "\n";
+      //text += "Mass      : " + DoubleToString(CurrentMass, 2) + "\n";
+      //text += "Stiffness : " + DoubleToString(CurrentStiffness, 4) + "\n";
+      //text += "Damping   : " + DoubleToString(CurrentDamping, 4) + "\n";
+   }
+   else
+   {
+      text += "Mode      : Mass-Stiffness-Damping\n";
+   text += "\n";
+      text += "Mass      : " + DoubleToString(CurrentMass, 2) + "\n";
+      text += "Stiffness : " + DoubleToString(CurrentStiffness, 2) + "\n";
+      text += "Damping   : " + DoubleToString(CurrentDamping, 2) + "\n";
+   }
+
+   text += "\n";
+   //text += "Position  : " + DoubleToString(Spring.Value(), _Digits) + "\n";
+   text += "Velocity  : " + DoubleToString(Spring.Velocity(), _Digits) + "\n";
+   //text += "\n";
+   text += "Vel Thresh: " + DoubleToString(VelocityThreshold, 2) + "\n";
+   text += "Vel Gray  : " + DoubleToString(VelocityGrayLevel, 2) + "\n";
+   text += "\n";
+   text += "------------------------------\n";
+
+   if(InpInputMode == INPUT_WAVELENGTH_DAMPING_RATIO)
+   {
+      text += "W / N+W : Change Wavelength\n";
+      text += "D / N+D : Change Damp Ratio\n";
+   }
+   else
+   {
+      text += "M / N+M : Change Mass\n";
+      text += "D / N+D : Change Damping\n";
+      text += "S / N+S : Change Stiffness\n";
+   }
+
+   text += "V / N+V : Change Vel Thresh\n";
+   text += "L / N+L : Change Vel Gray\n";
+   text += "Hold N to decrease";
+
+   Comment(text);
 }
 
 //+------------------------------------------------------------------+
@@ -235,16 +303,20 @@ int OnInit()
    CurrentStiffness = MathMax(0.0, InpStiffness);
    CurrentDamping   = MathMax(0.0, InpDamping);
 
+   CurrentWavelength   = MathMax(MIN_WAVELENGTH, InpWavelength);
+   CurrentDampingRatio = MathMax(MIN_DRATIO, InpDampingRatio);
+
    //--- Sanitize velocity color thresholds
    VelocityThreshold  = MathMax(MIN_VELOCITY, InpVelocityThreshold);
    VelocityGrayFactor = MathMin(100.0, MathMax(0.0, InpVelocityGrayPercent)) / 100.0;
    VelocityGrayLevel  = VelocityThreshold * VelocityGrayFactor;
 
-   Spring.Configure(
-      CurrentMass,
-      CurrentStiffness,
-      CurrentDamping
-   );
+   if(InpInputMode == INPUT_WAVELENGTH_DAMPING_RATIO)
+      Spring.Configure(CurrentWavelength, CurrentDampingRatio);
+   else
+      Spring.Configure(CurrentMass, CurrentStiffness, CurrentDamping);
+
+   SyncRuntimeParameters();
 
    LastSourceTime = 0;
    TickBarTime    = 0;
@@ -267,7 +339,7 @@ void OnChartEvent(
    const string &sparam
 )
 {
-   //--- Keyboard interaction exists in MANUAL mode only.
+   //--- Keyboard interaction exists in INTERACTIVE mode only.
    if(InpMode != MODE_INTERACTIVE)
       return;
 
@@ -303,6 +375,12 @@ void OnChartEvent(
    switch(key)
    {
       case 'M':
+         if(InpInputMode != INPUT_MASS_STIFFNESS_DAMPING)
+         {
+            changed = false;
+            break;
+         }
+
          CurrentMass = MathMax(
             MIN_MASS,
             CurrentMass + change * MASS_STEP
@@ -310,16 +388,45 @@ void OnChartEvent(
          break;
 
       case 'D':
-         CurrentDamping = MathMax(
-            0.0,
-            CurrentDamping + change * DAMPING_STEP
-         );
+         if(InpInputMode == INPUT_WAVELENGTH_DAMPING_RATIO)
+         {
+            CurrentDampingRatio = MathMax(
+               MIN_DRATIO,
+               CurrentDampingRatio + change * DRATIO_STEP
+            );
+         }
+         else
+         {
+            CurrentDamping = MathMax(
+               0.0,
+               CurrentDamping + change * DAMPING_STEP
+            );
+         }
          break;
 
       case 'S':
+         if(InpInputMode != INPUT_MASS_STIFFNESS_DAMPING)
+         {
+            changed = false;
+            break;
+         }
+
          CurrentStiffness = MathMax(
             0.0,
             CurrentStiffness + change * STIFFNESS_STEP
+         );
+         break;
+
+      case 'W':
+         if(InpInputMode != INPUT_WAVELENGTH_DAMPING_RATIO)
+         {
+            changed = false;
+            break;
+         }
+
+         CurrentWavelength = MathMax(
+            MIN_WAVELENGTH,
+            CurrentWavelength + change * WAVELENGTH_STEP
          );
          break;
 
