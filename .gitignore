@@ -51,7 +51,24 @@ Files/
 # ---------------------------------------------------------------------
 
 # Standard library
-/Include/
+/Include/Arrays/
+/Include/Canvas/
+/Include/ChartObjects/
+/Include/Charts/
+/Include/Controls/
+/Include/Expert/
+/Include/Files/
+/Include/Generic/
+/Include/Graphics/
+/Include/Indicators/
+/Include/Math/
+/Include/OpenCL/
+/Include/Strings/
+/Include/Tools/
+/Include/Trade/
+/Include/WinAPI/
+/Include/MovingAverages.mqh
+
 
 # Default Expert Advisors
 /Experts/Advisors/
