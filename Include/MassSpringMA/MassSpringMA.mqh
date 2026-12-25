@@ -4,12 +4,21 @@
 
 #property strict
 
+//--- Allowed range of the artificial spring power.
+#define MSMA_MIN_SPRING_POWER 0.1
+#define MSMA_MAX_SPRING_POWER 10.0
+
 class CMassSpringMA
 {
 private:
    double m_mass;
    double m_stiffness;
    double m_damping;
+
+   //--- Artificial spring power: the restoring force is
+   //    stiffness * |distance|^spring_power, the distance sign is kept.
+   //    1.0 reproduces the classic (linear) Hooke spring.
+   double m_spring_power;
 
    //--- Derived parameters
    double m_natural_frequency;   // sqrt(stiffness / mass)
@@ -38,13 +47,26 @@ private:
          : 0.0;
    }
 
+   //--- Artificial spring: |distance|^power with the distance sign kept.
+   //    power == 1.0 gives the classic linear restoring force.
+   double SpringForce(const double distance) const
+   {
+      if(m_spring_power == 1.0)
+         return distance;
+
+      double magnitude = MathPow(MathAbs(distance), m_spring_power);
+
+      return (distance < 0.0) ? -magnitude : magnitude;
+   }
+
 public:
 
    CMassSpringMA()
    {
-      m_mass       = 1.0;
-      m_stiffness  = 0.1;
-      m_damping    = 0.5;
+      m_mass         = 1.0;
+      m_stiffness    = 0.1;
+      m_damping      = 0.5;
+      m_spring_power = 2.0;
 
       //--- Defaults derived from the values above, so both
       //    Configure() overloads describe the same system:
@@ -125,6 +147,15 @@ public:
       UpdateDerivedParameters();
    }
 
+   // Change the artificial spring power (1.0 = linear, 2.0 = quadratic).
+   void SetSpringPower(const double power)
+   {
+      m_spring_power = MathMin(
+         MSMA_MAX_SPRING_POWER,
+         MathMax(MSMA_MIN_SPRING_POWER, power)
+      );
+   }
+
    // Change the damping ratio, keeping mass and stiffness.
    void SetDampingRatio(const double damping_ratio)
    {
@@ -161,11 +192,13 @@ public:
          return m_position;
       }
 
-      // Spring-damper equation:
-      // m*a + c*v + k*(x-target) = 0
+      // Spring-damper equation with an artificial spring:
+      // m*a + c*v + sign(x-target)*k*|x-target|^spring_power = 0
+
+      double distance = target - m_position;
 
       double acceleration =
-         (m_stiffness * (target - m_position)
+         (m_stiffness * SpringForce(distance)
          - m_damping * m_velocity) / m_mass;
 
       // Semi-implicit Euler integration.
@@ -211,6 +244,11 @@ public:
    double GetDamping() const
    {
       return m_damping;
+   }
+
+   double GetSpringPower() const
+   {
+      return m_spring_power;
    }
 
    double GetNaturalFrequency() const

@@ -63,26 +63,34 @@ input group "=== Indicator Settings ==="
 #define BUTTON_PROFIT        "CBT_TEST_PROFIT"
 #define BUTTON_BOUNDARY_EXIT "CBT_TEST_BOUNDARY_EXIT"
 
-//--- Arrow keys place a box in the selected levels mode, or close the
-//--- active box when it already runs in that mode. Letters switch the
-//--- exit mode.
-//#define KEY_MODE_0      39   // VK_RIGHT arrow key
-//#define KEY_MODE_1      38   // VK_UP arrow key
-//#define KEY_MODE_2      40   // VK_DOWN arrow key
+//--- KEY MAP ------------------------------------------------------
+//--- Every keyboard key the EA listens to is defined here, once.
+//--- To rebind a key change the right side of the define only;
+//--- OnChartEvent() compares incoming keys against these names.
+//---
+//--- Values are Windows virtual-key codes. Letters are written as
+//--- character constants ('S', 'P', 'B') because their VK code
+//--- equals the ASCII code. Arrow and numpad keys use the standard
+//--- KEY_* constants, so the binding stays readable.
+//---
+//--- A name ending in _ALT is an accepted alternative for the same
+//--- action.
 
+//--- Levels mode keys: plant a box in that mode, or close the box that
+//--- already runs in it (see HandleLevelsModeKey()).
+#define KEY_MODE_0      KEY_LEFT      // LEFT arrow key  -> MODE_0
+#define KEY_MODE_0_ALT  KEY_NUMPAD4   // numpad 4        -> MODE_0
+#define KEY_MODE_1      KEY_UP        // UP arrow key    -> MODE_1
+#define KEY_MODE_1_ALT  KEY_NUMPAD8   // numpad 8        -> MODE_1
+#define KEY_MODE_2      KEY_DOWN      // DOWN arrow key  -> MODE_2
+#define KEY_MODE_2_ALT  KEY_NUMPAD2   // numpad 2        -> MODE_2
+#define KEY_MODE_3      KEY_RIGHT     // RIGHT arrow key -> MODE_3
+#define KEY_MODE_3_ALT  KEY_NUMPAD6   // numpad 6        -> MODE_3
 
-#define KEY_MODE_0      KEY_LEFT // LEFT arrow key
-#define KEY_MODE_0_ALT  KEY_NUMPAD4
-#define KEY_MODE_1      KEY_UP // UP arrow key
-#define KEY_MODE_1_ALT  KEY_NUMPAD8
-#define KEY_MODE_2      KEY_DOWN // DOWN arrow key
-#define KEY_MODE_2_ALT  KEY_NUMPAD2
-#define KEY_MODE_3      KEY_RIGHT // RIGHT arrow key
-#define KEY_MODE_3_ALT  KEY_NUMPAD6
-
-#define KEY_STOP_LOST   83   // 'S'
-#define KEY_PROFIT      80   // 'P'
-#define KEY_BOUNDARY    66   // 'B'
+//--- Exit mode keys: toggle the exit mode (see HandleExitModeToggle()).
+#define KEY_STOP_LOST   'S'   // VK 83 -> stop-loss exit
+#define KEY_PROFIT      'P'   // VK 80 -> target-profit exit
+#define KEY_BOUNDARY    'B'   // VK 66 -> boundary exit
 
 //+------------------------------------------------------------------+
 //| Global state                                                     |
@@ -298,8 +306,8 @@ void UpdateButtons()
    if(ObjectFind(0, BUTTON_PLACE_CLOSE) >= 0)
    {
       ObjectSetString(0, BUTTON_PLACE_CLOSE, OBJPROP_TEXT,
-                      //has_box ? "(↑↓←→) CLOSE" : "(↑↓←→) PLACE");
-                      has_box ? "(↑↓←→) CLOSE" : "(↑↓←→) PLACE");
+                      //has_box ? "(â†‘â†“â†گâ†’) CLOSE" : "(â†‘â†“â†گâ†’) PLACE");
+                      has_box ? "(â†‘â†“â†گâ†’) CLOSE" : "(â†‘â†“â†گâ†’) PLACE");
       ObjectSetInteger(0, BUTTON_PLACE_CLOSE, OBJPROP_BGCOLOR,
                        has_box ? clrFireBrick : clrForestGreen);
       ObjectSetInteger(0, BUTTON_PLACE_CLOSE, OBJPROP_STATE, false);
