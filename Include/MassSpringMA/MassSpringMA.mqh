@@ -118,6 +118,30 @@ public:
       Reset();
    }
 
+   //--- Configure by natural frequency (rad/bar) and damping factor,
+   //    with mass = 1. The factor is measured against the discrete
+   //    critical damping of one bar, so 1.0 never overshoots.
+   void ConfigureNatural(
+      const double omega,
+      const double damping_factor
+   )
+   {
+      double w = MathMax(omega, 0.000001);
+
+      m_mass      = 1.0;
+      m_stiffness = w * w;
+      m_damping   = 2.0 * w;                      // zeta = 1 baseline
+
+      UpdateDerivedParameters();
+
+      m_damping = MathMax(damping_factor, 0.0) * CriticalDampingRatio()
+                  * 2.0 * MathSqrt(m_stiffness * m_mass);
+
+      UpdateDerivedParameters();
+
+      Reset();
+   }
+
    void Reset()
    {
       m_position    = 0.0;
@@ -176,6 +200,42 @@ public:
       m_damping   = 2.0 * ratio * m_mass / wl;
 
       UpdateDerivedParameters();
+   }
+
+   //--- Critically damped reference of the discrete integrator.
+   //    Semi-implicit Euler with step dt is critically damped when the
+   //    characteristic polynomial has a double root:
+   //       c* = 2*sqrt(k) - k*dt   ->   zeta* = 1 - omega*dt/2
+   //    With mass = 1 this depends only on omega and dt, never on the
+   //    price scale, so the same reference holds for every symbol.
+   double CriticalDampingRatio(const double dt = 1.0) const
+   {
+      double zeta_crit = 1.0 - 0.5 * m_natural_frequency * dt;
+
+      return (zeta_crit > 0.0) ? zeta_crit : 0.0;
+   }
+
+   //--- Change omega = sqrt(k/m) in rad/bar, keeping mass = 1 and the
+   //    damping ratio unchanged. Reaction speed: 1/omega bars,
+   //    natural period: 2*pi/omega bars.
+   void SetNaturalFrequency(const double omega)
+   {
+      double w     = MathMax(omega, 0.000001);
+      double ratio = m_damping_ratio;
+
+      m_mass      = 1.0;
+      m_stiffness = w * w;
+      m_damping   = 2.0 * MathMax(ratio, 0.0) * w;
+
+      UpdateDerivedParameters();
+   }
+
+   //--- Change delta = zeta / zeta*. delta = 1 is critical damping of
+   //    this integrator (no overshoot), below 1 overshoots, above 1 is
+   //    monotone but slower.
+   void SetDampingFactor(const double delta)
+   {
+      SetDampingRatio(MathMax(delta, 0.0) * CriticalDampingRatio());
    }
 
    double Update(const double target, const double dt = 1.0)
@@ -259,6 +319,13 @@ public:
    double GetDampingRatio() const
    {
       return m_damping_ratio;
+   }
+
+   double GetDampingFactor(const double dt = 1.0) const
+   {
+      double zeta_crit = CriticalDampingRatio(dt);
+
+      return (zeta_crit > 0.0) ? m_damping_ratio / zeta_crit : 0.0;
    }
 
    double GetWavelength() const

@@ -5,7 +5,7 @@
 //+------------------------------------------------------------------+
 #property copyright "Copyright 2026, MetaQuotes Ltd."
 #property link      "https://www.mql5.com"
-#property version   "1.20"
+#property version   "1.22"
 #property strict
 
 //+------------------------------------------------------------------+
@@ -58,7 +58,8 @@ enum ENUM_MASS_SPRING_MODE
 enum ENUM_MASS_SPRING_INPUT
 {
    INPUT_MASS_STIFFNESS_DAMPING,    // Mass-Stiffness-Damping
-   INPUT_WAVELENGTH_DAMPING_RATIO   // Wavelength-DampingRatio
+   INPUT_WAVELENGTH_DAMPING_RATIO,  // Wavelength-DampingRatio
+   INPUT_NATURAL_FREQ_DAMPING_FACTOR // NaturalFreq-DampingFactor
 };
 
 input group "=== Data Source ==="
@@ -85,7 +86,16 @@ input double InpDamping   = 0.5;
 input group "=== Wavelength Parameters ==="
 
 input double InpWavelength   = 3.16227766016838;   // Wavelength (bars, only positive)
-input double InpDampingRatio = 0.79056941504209;   // Damping ratio (only positive)
+input double InpDampingRatio = 0.79056941504209;   // Overshoot/Lag (only positive) 
+
+input group "=== Natural Frequency Parameters ==="
+
+//--- omega = sqrt(k/m) in rad/bar. Reaction speed is 1/omega bars,
+//--- the natural period is 2*pi/omega bars.
+input double InpNaturalFreq   = 0.31622776601684;  // Natural frequency omega [rad/bar]
+//--- delta = zeta / zeta*. 1.0 = critical damping of this integrator
+//--- (no overshoot), below 1 overshoots, above 1 is monotone but slower.
+input double InpDampingFactor = 1.0;               // Damping factor delta = zeta/zeta* 
 
 input group "=== Spring Force ==="
 
@@ -97,9 +107,44 @@ input double InpVelocityThreshold   = 0.50;   // Velocity threshold on |v|^power
 input double InpVelocityGrayPercent = 50.0;   // Gray threshold (% of velocity threshold)
 input double InpVelocityPower       = 1.0;    // Velocity power for threshold mapping (1 = linear)
 
+input group "=== Grid Search (optimizer) ==="
+
+//--- Index based parameter grid for the Strategy Tester optimizer.
+//--- Each index selects one slot of a hard coded table (see GRID_* below),
+//--- so an optimizer pass sweeps a small set of sane values instead of a
+//--- continuous range. -1 keeps the value from the inputs above, so only
+//--- the parameters you actually want to sweep need a range in the tester.
+//--- In grid mode the preset auto-load is disabled: one pass = one point.
+//--- The index -> value map is printed once (single run only) and written
+//--- to the [grid] section of the CSV metadata.
+input bool InpGridSearch          = false;  // Use the index grid below
+input int  InpGridInputMode       = -1;     // Parameter mode index (-1 = InpInputMode)
+input int  InpGridCandlePrice     = -1;     // Candle price index (-1 = InpCandlePriceMode)
+input int  InpGridMass            = -1;     // Mass index
+input int  InpGridStiffness       = -1;     // Stiffness index
+input int  InpGridDamping         = -1;     // Damping index
+input int  InpGridWavelength      = -1;     // Wavelength index
+input int  InpGridDampingRatio    = -1;     // Damping ratio index
+input int  InpGridNaturalFreq     = -1;     // Natural frequency index
+input int  InpGridDampingFactor   = -1;     // Damping factor index
+input int  InpGridSpringPower     = -1;     // Spring power index
+input int  InpGridVelGate         = -1;     // Velocity gate index (price/bar)
+input int  InpGridVelGrayPercent  = -1;     // Velocity gray percent index
+//--- The gate table is in price/bar and is calibrated for 3-digit FX on
+//--- H1. Scale it once per symbol instead of re-tuning the table:
+//--- e.g. 0.01 for EURUSD-like 5-digit quotes. Not meant to be optimized.
+input double InpGridVelGateScale  = 1.0;    // Velocity gate scale (symbol calibration)
+
 input group "=== Display ==="
 
 input int   InpWidth = 2;
+
+input group "=== Export ==="
+
+//--- Writes <symbol>_<tf>_<time>.csv with every buffer, the velocity and the
+//--- colour index when the run ends (OnDeinit). Single runs only: skipped
+//--- during optimization, where it would write one file per pass.
+input bool  InpExportCsv = false;   // Export buffers + colours to CSV at the end
 
 
 //+------------------------------------------------------------------+
@@ -114,6 +159,8 @@ input int   InpWidth = 2;
 #define GRAY_PERCENT_STEP 1.0
 #define WAVELENGTH_STEP 0.1
 #define DRATIO_STEP    0.05
+#define NATURAL_FREQ_STEP 0.01
+#define DFACTOR_STEP   0.05
 #define SPRING_POWER_STEP 0.1
 
 #define MIN_MASS       0.1
@@ -123,6 +170,12 @@ input int   InpWidth = 2;
 
 #define MIN_WAVELENGTH 1.0    // keeps the explicit integrator stable
 #define MIN_DRATIO     0.0
+
+//--- Natural frequency range mirrors the wavelength range: 1.0 bar
+//--- (omega 1.0) down to 31.622777 bars (omega 0.031623).
+#define MIN_NATURAL_FREQ 0.031623
+#define MAX_NATURAL_FREQ 1.0
+#define MIN_DFACTOR      0.05
 #define MIN_SPRING_POWER 0.1
 #define MAX_SPRING_POWER 10.0
 
@@ -131,6 +184,64 @@ input int   InpWidth = 2;
 //    and a tick gap never advances the spring more than SPRING_MAX_GAP.
 #define SPRING_MAX_SUBSTEP 0.25
 #define SPRING_MAX_GAP     4.0
+
+//--- Export flush interval in bars (InpExportCsv).
+//    Small enough that a stopped test keeps most of its data, large enough
+//    that file I/O stays invisible in the test duration.
+#define EXPORT_FLUSH_BARS  20
+
+//+------------------------------------------------------------------+
+//| Grid search value tables (InpGridSearch)                         |
+//|                                                                  |
+//| One table per numeric parameter. The InpGrid* index inputs select |
+//| a slot, so the Strategy Tester optimizer sweeps a small set of    |
+//| sane values instead of a continuous range. Tables are ascending;  |
+//| the slot order is the optimizer order.                            |
+//|                                                                  |
+//| The lists are deliberately coarse: they are meant to bracket a    |
+//| behaviour (slow/fast spring, tight/loose gate), not to fine tune. |
+//| Fine tuning is what the interactive keys are for.                 |
+//+------------------------------------------------------------------+
+
+const double GRID_MASS[4] =
+   {0.5, 1.0, 2.0, 4.0};
+
+//--- k = omega^2, so this is omega 0.1 .. 0.8 rad/bar.
+const double GRID_STIFFNESS[10] =
+   {0.01, 0.02, 0.04, 0.0625, 0.09, 0.10, 0.16, 0.25, 0.40, 0.64};
+
+const double GRID_DAMPING[8] =
+   {0.10, 0.20, 0.35, 0.50, 0.70, 1.00, 1.40, 2.00};
+
+const double GRID_WAVELENGTH[12] =
+   {1.5, 2.0, 2.5, 3.16227766, 4.0, 5.0, 6.3, 8.0, 10.0, 12.6, 16.0, 20.0};
+
+const double GRID_DAMPING_RATIO[9] =
+   {0.30, 0.50, 0.70, 0.85, 1.00, 1.30, 1.60, 2.00, 2.50};
+
+const double GRID_NATURAL_FREQ[12] =
+   {0.05, 0.08, 0.10, 0.125, 0.16, 0.20, 0.25, 0.31622777, 0.40, 0.50, 0.63, 0.80};
+
+const double GRID_DAMPING_FACTOR[8] =
+   {0.30, 0.50, 0.70, 0.85, 1.00, 1.20, 1.50, 2.00};
+
+//--- 1.0 is the linear spring. Everything above it makes the restoring
+//--- force scale dependent (force ~ distance^power in price units), which
+//--- lets the spring drift far from price on high-priced symbols.
+const double GRID_SPRING_POWER[6] =
+   {1.0, 1.25, 1.5, 2.0, 2.5, 3.0};
+
+//--- Velocity gate in price/bar, NOT in the |v|^power domain: the colour
+//--- threshold is derived as threshold = gate^velocity_power, so the table
+//--- stays valid for any InpVelocityPower. Calibrated for 3-digit FX on H1
+//--- (gate 0.03 .. 0.16 covers the useful range there).
+const double GRID_VEL_GATE[13] =
+   {0.005, 0.010, 0.015, 0.020, 0.030, 0.045, 0.060, 0.075,
+    0.090, 0.120, 0.160, 0.220, 0.300};
+
+//--- Gray band as a percentage of the gate. 0 disables gray entirely.
+const double GRID_VEL_GRAY_PERCENT[6] =
+   {0.0, 25.0, 40.0, 50.0, 60.0, 75.0};
 
 //--- KEY MAP ------------------------------------------------------
 //--- Every keyboard key used in MODE_INTERACTIVE is defined here,
@@ -192,6 +303,23 @@ double CurrentStiffness;
 double CurrentDamping;
 double CurrentWavelength;
 double CurrentDampingRatio;
+double CurrentNaturalFreq;
+double CurrentDampingFactor;
+//--- CSV export (InpExportCsv). The buffers are captured on every completed
+//--- calculation and written once in OnDeinit, so a tester run ends with a
+//--- file holding exactly what was drawn.
+datetime ExportTime[];
+double   ExportOpen[];
+double   ExportHigh[];
+double   ExportLow[];
+double   ExportClose[];
+double   ExportSpring[];
+double   ExportVelocity[];
+double   ExportVelocityChart[];
+double   ExportColor[];
+int      ExportBars  = 0;
+bool     ExportReady = false;
+
 double CurrentSpringPower;
 
 //--- Velocity color mapping (sanitized in OnInit)
@@ -236,14 +364,25 @@ bool NPressed = false;
 //--- Name of the last .set preset written (empty = none yet)
 string LastPresetFile = "";
 
+//--- Base name shared by the CSV export and its metadata sidecar, so both
+//--- files of one run carry the same stamp even across a second boundary.
+string ExportBaseFile = "";
+datetime ExportLastStamp   = 0;   // last bar time already written to the CSV
+int      ExportFlushedBars = 0;   // ExportBars at the last flush
+
 //--- Runtime copies of the inputs the code reads directly. They equal the
 //--- user inputs unless InpAutoLoadPreset replaced them with a preset.
 ENUM_MASS_SPRING_INPUT CurrentInputMode   = INPUT_MASS_STIFFNESS_DAMPING;
+ENUM_MASS_SPRING_CANDLE_PRICE CurrentCandlePriceMode = CANDLE_PRICE_WICK;
 int                    CurrentWidth       = 2;
 double                 CurrentGrayPercent = 50.0;
 
 //--- Name of the preset applied in OnInit ("" = inputs were used)
 string LoadedPresetFile = "";
+
+//--- true when InpAutoLoadPreset is on and no usable preset was found.
+//--- The indicator then stays idle: no calculation, no drawing.
+bool PresetUnavailable = false;
 
 //+------------------------------------------------------------------+
 //| Read the effective parameters back from the spring               |
@@ -256,6 +395,9 @@ void SyncRuntimeParameters()
    CurrentDamping      = Spring.GetDamping();
    CurrentWavelength   = Spring.GetWavelength();
    CurrentDampingRatio = Spring.GetDampingRatio();
+
+   CurrentNaturalFreq   = Spring.GetNaturalFrequency();
+   CurrentDampingFactor = Spring.GetDampingFactor();
    CurrentSpringPower  = Spring.GetSpringPower();
 }
 
@@ -272,6 +414,12 @@ void UpdateParameters()
    {
       Spring.SetWavelength(CurrentWavelength);
       Spring.SetDampingRatio(CurrentDampingRatio);
+   }
+   else if(CurrentInputMode == INPUT_NATURAL_FREQ_DAMPING_FACTOR)
+   {
+      //--- Frequency first: the damping factor is defined against it.
+      Spring.SetNaturalFrequency(CurrentNaturalFreq);
+      Spring.SetDampingFactor(CurrentDampingFactor);
    }
    else
    {
@@ -350,31 +498,45 @@ void UpdateStatus()
    {
       text += "Mode      : Wavelength-DampingRatio\n";
    text += "\n";
-      text += "Wavelength: " + DoubleToString(CurrentWavelength, 2) + "\n";
-      text += "Damp Ratio: " + DoubleToString(CurrentDampingRatio, 3) + "\n";
+      text += "Wavelength (W): " + DoubleToString(CurrentWavelength, 2) + "\n";
+      text += "Damp Ratio (D): " + DoubleToString(CurrentDampingRatio, 3) + "\n";
       //text += "Mass      : " + DoubleToString(CurrentMass, 2) + "\n";
       //text += "Stiffness : " + DoubleToString(CurrentStiffness, 4) + "\n";
       //text += "Damping   : " + DoubleToString(CurrentDamping, 4) + "\n";
+   }
+   else if(CurrentInputMode == INPUT_NATURAL_FREQ_DAMPING_FACTOR)
+   {
+      text += "Mode      : NaturalFreq-DampingFactor\n";
+   text += "\n";
+      text += "Nat Freq (W)  : " + DoubleToString(CurrentNaturalFreq, 4) + " rad/bar\n";
+      text += "React 1/W     : " + DoubleToString(1.0 / CurrentNaturalFreq, 2) + " bars\n";
+      text += "Period 2pi/W  : " +
+              DoubleToString(2.0 * M_PI / CurrentNaturalFreq, 2) + " bars\n";
+      text += "Damp Ratio    : " + DoubleToString(CurrentDampingRatio, 3) + "\n";
+      text += "Crit Ratio    : " +
+              DoubleToString(Spring.CriticalDampingRatio(), 3) + "\n";
+      text += "Damp Factor(D): " + DoubleToString(CurrentDampingFactor, 3) + "\n";
    }
    else
    {
       text += "Mode      : Mass-Stiffness-Damping\n";
    text += "\n";
-      text += "Mass      : " + DoubleToString(CurrentMass, 2) + "\n";
-      text += "Stiffness : " + DoubleToString(CurrentStiffness, 2) + "\n";
-      text += "Damping   : " + DoubleToString(CurrentDamping, 2) + "\n";
+      text += "Mass (M)      : " + DoubleToString(CurrentMass, 2) + "\n";
+      text += "Stiffness (S) : " + DoubleToString(CurrentStiffness, 2) + "\n";
+      text += "Damping (D)   : " + DoubleToString(CurrentDamping, 2) + "\n";
    }
 
    text += "\n";
    //text += "Position  : " + DoubleToString(Spring.Value(), _Digits) + "\n";
-   text += "SpringPow : " + DoubleToString(CurrentSpringPower, 2) + "\n";
-   text += "Velocity  : " + DoubleToString(Spring.Velocity(), 4) + "\n";
-   text += "Vel Power : " + DoubleToString(VelocityPower, 2) + "\n";
-   text += "Vel^Power : " + DoubleToString(VelocityMapped(Spring.Velocity()), 4) + "\n";
-   //text += "\n";
-   text += "Vel Thresh: " + DoubleToString(VelocityThreshold, 4) + "\n";
-   text += "Vel Gray  : " + DoubleToString(VelocityGrayLevel, 2) +
+   text += "SpringPow (P) : " + DoubleToString(CurrentSpringPower, 2) + "\n";
+   text += "Vel Power (O) : " + DoubleToString(VelocityPower, 2) + "\n";
+   text += "\n";
+   text += "Vel Thresh (V): " + DoubleToString(VelocityThreshold, 4) + "\n";
+   text += "Vel Gray (L)  : " + DoubleToString(VelocityGrayLevel, 2) +
            " (" + DoubleToString(CurrentGrayPercent, 0) + "%)\n";
+   text += "\n";
+   text += "Velocity  : " + DoubleToString(Spring.Velocity(), 4) + "\n";
+   text += "Vel^Power : " + DoubleToString(VelocityMapped(Spring.Velocity()), 4) + "\n";
    text += "\n";
    text += "------------------------------\n";
 
@@ -383,6 +545,11 @@ void UpdateStatus()
       text += "W / N+W : Change Wavelength\n";
       text += "D / N+D : Change Damp Ratio\n";
    }
+   else if(CurrentInputMode == INPUT_NATURAL_FREQ_DAMPING_FACTOR)
+   {
+      text += "W / N+W : Change Natural Freq\n";
+      text += "D / N+D : Change Damp Factor\n";
+   }
    else
    {
       text += "M / N+M : Change Mass\n";
@@ -390,10 +557,12 @@ void UpdateStatus()
       text += "S / N+S : Change Stiffness\n";
    }
 
+   text += "\n";
    text += "P / N+P : Change Spring Pow\n";
+   text += "O / N+O : Change Vel Power\n";
+   text += "\n";
    text += "V / N+V : Change Vel Thresh\n";
    text += "L / N+L : Change Vel Gray %\n";
-   text += "O / N+O : Change Vel Power\n";
    text += "Hold N to decrease\n";
    text += "------------------------------\n";
    text += "F / button : Save .set to Common\\" + PresetDisplayFolder() + "\n";
@@ -410,9 +579,9 @@ void UpdateStatus()
 //| Preset export (.set)                                             |
 //|                                                                  |
 //| The button and the F key write the current parameter values to   |
-//| Common\Files\<PRESET_COMMON_SUBFOLDER>\<symbol>_<tf>.set. There  |
-//| is one file per symbol and chart timeframe and every save        |
-//| overwrites it, so the file name never grows.                     |
+//| Common\Files\<PRESET_COMMON_SUBFOLDER>\<symbol>_<tf>_<ts>.set,   |
+//| where <ts> is the local real time in seconds (Unix seconds).     |
+//| Every save creates a new file, so old presets are never lost.    |
 //|                                                                  |
 //| The file is UTF-16 and uses the terminal's own .set layout       |
 //| (Key=Value||Start||Step||Stop||N), so Inputs -> Load reads it    |
@@ -479,11 +648,53 @@ string PresetDisplayFolder()
    return "Files\\" + PRESET_COMMON_SUBFOLDER + "\\";
 }
 
-//--- <symbol>_<chart timeframe>.set
+//--- <symbol>_<chart timeframe>: prefix shared by every preset of this chart
+string PresetFilePrefix()
+{
+   return SanitizePresetName(_Symbol) + "_" + PresetTimeframeSuffix();
+}
+
+//--- <symbol>_<chart timeframe>_<local real time in seconds>.set
 string PresetFileName()
 {
-   return SanitizePresetName(_Symbol) + "_" +
-          PresetTimeframeSuffix() + ".set";
+   return PresetFilePrefix() + "_" + IntegerToString(PresetTimestamp()) + ".set";
+}
+
+//--- Parses the stamp out of "<prefix>_<stamp>.set".
+//--- Returns -1 when the name does not follow that pattern.
+long PresetStampFromName(const string prefix, const string file_name)
+{
+   string lower_name   = file_name;
+   string lower_prefix = prefix + "_";
+
+   StringToLower(lower_name);
+   StringToLower(lower_prefix);
+
+   if(StringFind(lower_name, lower_prefix) != 0)
+      return -1;
+
+   //--- "<prefix>_" + at least one digit + ".set"
+   if(StringLen(lower_name) <= StringLen(lower_prefix) + 4)
+      return -1;
+
+   if(StringSubstr(lower_name, StringLen(lower_name) - 4) != ".set")
+      return -1;
+
+   string digits = StringSubstr(
+      lower_name,
+      StringLen(lower_prefix),
+      StringLen(lower_name) - StringLen(lower_prefix) - 4
+   );
+
+   for(int i = 0; i < StringLen(digits); i++)
+   {
+      ushort character = StringGetCharacter(digits, i);
+
+      if(character < '0' || character > '9')
+         return -1;
+   }
+
+   return StringToInteger(digits);
 }
 
 //--- 1.50000000 -> "1.5", 50.00000000 -> "50"
@@ -569,7 +780,7 @@ bool SavePresetToCommonFolder()
    PresetWrite(handle, "InpTimeframe", IntegerToString((int)InpTimeframe),
                "0", "1");
    PresetWrite(handle, "InpCandlePriceMode",
-               IntegerToString((int)InpCandlePriceMode), "0", "1");
+               IntegerToString((int)CurrentCandlePriceMode), "0", "1");
 
    FileWrite(handle, "; === Interaction ===");
    PresetWrite(handle, "InpMode", IntegerToString((int)MODE_FIXED), "0", "1");
@@ -598,6 +809,12 @@ bool SavePresetToCommonFolder()
                "0.316228", "31.622777");
    PresetWrite(handle, "InpDampingRatio", PresetNumber(CurrentDampingRatio),
                "0.079057", "7.905694");
+
+   FileWrite(handle, "; === Natural Frequency Parameters ===");
+   PresetWrite(handle, "InpNaturalFreq", PresetNumber(CurrentNaturalFreq),
+               "0.031623", "1.000000");
+   PresetWrite(handle, "InpDampingFactor", PresetNumber(CurrentDampingFactor),
+               "0.050000", "10.000000");
 
    FileWrite(handle, "; === Velocity Colors ===");
    PresetWrite(handle, "InpVelocityThreshold", PresetNumber(VelocityThreshold),
@@ -658,6 +875,127 @@ void CreatePresetButton()
 //| Clamp whatever parameter values are currently in effect          |
 //+------------------------------------------------------------------+
 
+//+------------------------------------------------------------------+
+//| Grid search (InpGridSearch)                                      |
+//|                                                                  |
+//| The optimizer varies an index, not a value: each InpGrid* input   |
+//| selects one slot of the matching GRID_* table. A negative index   |
+//| keeps the value from the regular inputs, so a table only takes    |
+//| part in the search when its index is inside the optimizer range.  |
+//+------------------------------------------------------------------+
+
+//--- Copy one table slot into value. Returns false when the index is
+//--- negative (parameter not part of the grid). An index past the end is
+//--- clamped to the last slot and reported, so a wrong optimizer range
+//--- cannot silently produce a run with an undefined parameter.
+bool GridPick(const double &table[], const int index, const string name, double &value)
+{
+   if(index < 0)
+      return false;
+
+   int count = ArraySize(table);
+
+   if(count <= 0)
+      return false;
+
+   int slot = index;
+
+   if(slot >= count)
+   {
+      Print("MassSpringMA: grid index ", index, " for ", name,
+            " is out of range (0..", count - 1, "), clamped to the last slot");
+
+      slot = count - 1;
+   }
+
+   value = table[slot];
+
+   return true;
+}
+
+//--- One log line per table: index -> value. Single runs only, an
+//--- optimizer pass would flood the log with thousands of copies.
+void GridPrintTable(const double &table[], const string name)
+{
+   int count = ArraySize(table);
+
+   if(count <= 0)
+      return;
+
+   string line = "MassSpringMA grid " + name + " [0.." +
+                 IntegerToString(count - 1) + "] :";
+
+   for(int i = 0; i < count; i++)
+      line += " " + IntegerToString(i) + "=" + DoubleToString(table[i], 6);
+
+   Print(line);
+}
+
+//--- One [grid] line of the CSV metadata: which slot was used and what it
+//--- resolved to, so an optimizer report can be mapped back to values.
+void GridWriteMeta(const int handle, const string name, const int index,
+                   const int count, const double value)
+{
+   FileWriteString(handle, name + " = idx " + IntegerToString(index) +
+                   " of " + IntegerToString(count) + " -> " +
+                   DoubleToString(value, 8) + "\r\n");
+}
+
+//--- Resolve every grid index into the runtime parameters. Called once
+//--- from OnInit, before the values are sanitised and handed to the spring.
+void ApplyGridSearch()
+{
+   if(!InpGridSearch)
+      return;
+
+   if(InpAutoLoadPreset)
+      Print("MassSpringMA: InpGridSearch is ON, preset auto-load is skipped");
+
+   //--- Mode first: it decides which of the spring inputs are used.
+   if(InpGridInputMode >= 0)
+      CurrentInputMode = (ENUM_MASS_SPRING_INPUT)MathMin(2, InpGridInputMode);
+
+   if(InpGridCandlePrice >= 0)
+      CurrentCandlePriceMode =
+         (ENUM_MASS_SPRING_CANDLE_PRICE)MathMin(1, InpGridCandlePrice);
+
+   GridPick(GRID_MASS,             InpGridMass,            "mass",           CurrentMass);
+   GridPick(GRID_STIFFNESS,        InpGridStiffness,       "stiffness",      CurrentStiffness);
+   GridPick(GRID_DAMPING,          InpGridDamping,         "damping",        CurrentDamping);
+   GridPick(GRID_WAVELENGTH,       InpGridWavelength,      "wavelength",     CurrentWavelength);
+   GridPick(GRID_DAMPING_RATIO,    InpGridDampingRatio,    "damping_ratio",  CurrentDampingRatio);
+   GridPick(GRID_NATURAL_FREQ,     InpGridNaturalFreq,     "natural_freq",   CurrentNaturalFreq);
+   GridPick(GRID_DAMPING_FACTOR,   InpGridDampingFactor,   "damping_factor", CurrentDampingFactor);
+   GridPick(GRID_SPRING_POWER,     InpGridSpringPower,     "spring_power",   CurrentSpringPower);
+   GridPick(GRID_VEL_GRAY_PERCENT, InpGridVelGrayPercent,  "gray_percent",   CurrentGrayPercent);
+
+   //--- The gate table is in price/bar, the threshold lives in the
+   //--- |v|^power domain: threshold = (gate * scale)^power.
+   double gate = 0.0;
+
+   if(GridPick(GRID_VEL_GATE, InpGridVelGate, "velocity_gate", gate))
+   {
+      gate *= MathMax(InpGridVelGateScale, 0.0);
+
+      VelocityThreshold = MathPow(MathMax(gate, 1e-12), VelocityPower);
+   }
+
+   //--- Index -> value map, so an optimizer report can be read back.
+   if(!MQLInfoInteger(MQL_OPTIMIZATION))
+   {
+      GridPrintTable(GRID_MASS,             "mass");
+      GridPrintTable(GRID_STIFFNESS,        "stiffness");
+      GridPrintTable(GRID_DAMPING,          "damping");
+      GridPrintTable(GRID_WAVELENGTH,       "wavelength");
+      GridPrintTable(GRID_DAMPING_RATIO,    "damping_ratio");
+      GridPrintTable(GRID_NATURAL_FREQ,     "natural_freq");
+      GridPrintTable(GRID_DAMPING_FACTOR,   "damping_factor");
+      GridPrintTable(GRID_SPRING_POWER,     "spring_power");
+      GridPrintTable(GRID_VEL_GATE,         "velocity_gate");
+      GridPrintTable(GRID_VEL_GRAY_PERCENT, "gray_percent");
+   }
+}
+
 void SanitizeRuntimeParameters()
 {
    CurrentMass         = MathMax(MIN_MASS, CurrentMass);
@@ -666,6 +1004,10 @@ void SanitizeRuntimeParameters()
 
    CurrentWavelength   = MathMax(MIN_WAVELENGTH, CurrentWavelength);
    CurrentDampingRatio = MathMax(MIN_DRATIO, CurrentDampingRatio);
+
+   CurrentNaturalFreq   = MathMin(MAX_NATURAL_FREQ,
+                                  MathMax(MIN_NATURAL_FREQ, CurrentNaturalFreq));
+   CurrentDampingFactor = MathMax(MIN_DFACTOR, CurrentDampingFactor);
 
    CurrentSpringPower  = MathMin(MAX_SPRING_POWER,
                                  MathMax(MIN_SPRING_POWER, CurrentSpringPower));
@@ -709,10 +1051,18 @@ bool ApplyPresetValue(const string key, const string value)
       CurrentGrayPercent = StringToDouble(value);
    else if(key == "InpVelocityPower")
       VelocityPower = StringToDouble(value);
+   else if(key == "InpNaturalFreq")
+      CurrentNaturalFreq = StringToDouble(value);
+   else if(key == "InpDampingFactor")
+      CurrentDampingFactor = StringToDouble(value);
    else if(key == "InpInputMode")
    {
-      if((int)StringToInteger(value) == (int)INPUT_WAVELENGTH_DAMPING_RATIO)
+      int preset_mode = (int)StringToInteger(value);
+
+      if(preset_mode == (int)INPUT_WAVELENGTH_DAMPING_RATIO)
          CurrentInputMode = INPUT_WAVELENGTH_DAMPING_RATIO;
+      else if(preset_mode == (int)INPUT_NATURAL_FREQ_DAMPING_FACTOR)
+         CurrentInputMode = INPUT_NATURAL_FREQ_DAMPING_FACTOR;
       else
          CurrentInputMode = INPUT_MASS_STIFFNESS_DAMPING;
    }
@@ -790,29 +1140,82 @@ bool LoadPresetValues(const string file_name)
    return true;
 }
 
-//--- Replaces the parameter inputs with the saved preset, if there is one.
-void LoadPreset()
+//--- Searches one Common\\Files folder for the newest <prefix>_<stamp>.set.
+//--- The highest stamp (local real time in seconds) wins.
+bool FindNewestPreset(const string subfolder, string &file_name, long &stamp)
 {
-   string file_name = PresetFileName();
-   string loaded    = "";
+   string filter = PresetFilePrefix() + "_*.set";
 
-   if(StringLen(PRESET_COMMON_SUBFOLDER) > 0 &&
-      LoadPresetValues(PRESET_COMMON_SUBFOLDER + "\\" + file_name))
-      loaded = PRESET_COMMON_SUBFOLDER + "\\" + file_name;
-   else if(LoadPresetValues(file_name))
-      loaded = file_name;
+   if(StringLen(subfolder) > 0)
+      filter = subfolder + "\\" + filter;
 
-   if(loaded == "")
+   string found = "";
+
+   long handle = FileFindFirst(filter, found, FILE_COMMON);
+
+   if(handle == INVALID_HANDLE)
+      return false;
+
+   string prefix = PresetFilePrefix();
+   bool   result = false;
+
+   while(true)
    {
-      Print("MassSpringMA: no ", file_name, " in Common\\",
-            PresetDisplayFolder(), " - using input values");
-      return;
+      long current = PresetStampFromName(prefix, found);
+
+      //--- Only "<prefix>_<digits>.set" files count, the newest wins.
+      if(current > stamp)
+      {
+         stamp     = current;
+         file_name = (StringLen(subfolder) > 0)
+                     ? subfolder + "\\" + found
+                     : found;
+         result = true;
+      }
+
+      if(!FileFindNext(handle, found))
+         break;
    }
 
-   LoadedPresetFile = loaded;
+   FileFindClose(handle);
+
+   return result;
+}
+
+//--- Replaces the parameter inputs with the newest saved preset.
+//--- Returns false when no usable preset exists, so the caller can stay idle.
+bool LoadPreset()
+{
+   string best  = "";
+   long   stamp = -1;
+
+   if(StringLen(PRESET_COMMON_SUBFOLDER) > 0)
+      FindNewestPreset(PRESET_COMMON_SUBFOLDER, best, stamp);
+
+   //--- Presets written directly into Common\\Files are considered too.
+   FindNewestPreset("", best, stamp);
+
+   if(best == "")
+   {
+      Print("MassSpringMA: no ", PresetFilePrefix(),
+            "_<time>.set in Common\\", PresetDisplayFolder());
+
+      return false;
+   }
+
+   if(!LoadPresetValues(best))
+   {
+      Print("MassSpringMA: preset ", best, " holds no usable value");
+
+      return false;
+   }
+
+   LoadedPresetFile = best;
 
    Print("MassSpringMA: parameters loaded from Common\\",
-         PresetDisplayFolder(), loaded);
+         PresetDisplayFolder(), best);
+
+   return true;
 }
 
 //+------------------------------------------------------------------+
@@ -837,6 +1240,7 @@ int OnInit()
 
    //--- Runtime values start from the user inputs.
    CurrentInputMode   = InpInputMode;
+   CurrentCandlePriceMode = InpCandlePriceMode;
    CurrentWidth       = InpWidth;
    CurrentGrayPercent = InpVelocityGrayPercent;
 
@@ -847,6 +1251,10 @@ int OnInit()
    CurrentWavelength   = MathMax(MIN_WAVELENGTH, InpWavelength);
    CurrentDampingRatio = MathMax(MIN_DRATIO, InpDampingRatio);
 
+   CurrentNaturalFreq   = MathMin(MAX_NATURAL_FREQ,
+                                  MathMax(MIN_NATURAL_FREQ, InpNaturalFreq));
+   CurrentDampingFactor = MathMax(MIN_DFACTOR, InpDampingFactor);
+
    CurrentSpringPower  = MathMin(MAX_SPRING_POWER,
                                  MathMax(MIN_SPRING_POWER, InpSpringPower));
 
@@ -854,16 +1262,37 @@ int OnInit()
    VelocityPower     = MathMin(MAX_VELOCITY_POWER,
                                MathMax(MIN_VELOCITY_POWER, InpVelocityPower));
 
-   //--- InpAutoLoadPreset: the <symbol>_<tf>.set of the Common
-   //--- folder replaces the parameter inputs. When no preset is
-   //--- found, the input values stay in effect.
-   if(InpAutoLoadPreset)
-      LoadPreset();
+   //--- InpAutoLoadPreset: the newest <symbol>_<tf>_<time>.set of the
+   //--- Common folder replaces the parameter inputs. When auto-load is
+   //--- on and no usable preset exists, the indicator stays idle:
+   //--- no calculation and no drawing.
+   if(InpAutoLoadPreset && !InpGridSearch && !LoadPreset())
+   {
+      PresetUnavailable = true;
+
+      ArrayInitialize(Buffer, EMPTY_VALUE);
+      ArrayInitialize(ColorBuffer, 0.0);
+
+      //--- Nothing is plotted while the indicator is idle.
+      PlotIndexSetInteger(0, PLOT_DRAW_TYPE, DRAW_NONE);
+
+      Print("MassSpringMA: auto-load is ON and no usable ",
+            PresetFilePrefix(), "_<time>.set was found in Common\\",
+            PresetDisplayFolder(), " - indicator stays idle");
+
+      return INIT_SUCCEEDED;
+   }
+
+   //--- Index grid (InpGridSearch): overrides the inputs above, so one
+   //--- optimizer pass is exactly one grid point.
+   ApplyGridSearch();
 
    SanitizeRuntimeParameters();
 
    if(CurrentInputMode == INPUT_WAVELENGTH_DAMPING_RATIO)
       Spring.Configure(CurrentWavelength, CurrentDampingRatio);
+   else if(CurrentInputMode == INPUT_NATURAL_FREQ_DAMPING_FACTOR)
+      Spring.ConfigureNatural(CurrentNaturalFreq, CurrentDampingFactor);
    else
       Spring.Configure(CurrentMass, CurrentStiffness, CurrentDamping);
 
@@ -882,6 +1311,10 @@ int OnInit()
    if(InpMode == MODE_INTERACTIVE)
       CreatePresetButton();
 
+   if(InpExportCsv)
+      Print("MassSpringMA: CSV export ON -> Common\\", PresetDisplayFolder(),
+            ExportFileName());
+
    return INIT_SUCCEEDED;
 }
 
@@ -898,6 +1331,10 @@ void OnChartEvent(
 {
    //--- Keyboard interaction exists in INTERACTIVE mode only.
    if(InpMode != MODE_INTERACTIVE)
+      return;
+
+   //--- Auto-load is on but no preset exists: the indicator is idle.
+   if(PresetUnavailable)
       return;
 
    //--- Preset button: exists in MODE_INTERACTIVE only.
@@ -970,6 +1407,13 @@ void OnChartEvent(
                CurrentDampingRatio + change * DRATIO_STEP
             );
          }
+         else if(CurrentInputMode == INPUT_NATURAL_FREQ_DAMPING_FACTOR)
+         {
+            CurrentDampingFactor = MathMax(
+               MIN_DFACTOR,
+               CurrentDampingFactor + change * DFACTOR_STEP
+            );
+         }
          else
          {
             CurrentDamping = MathMax(
@@ -993,16 +1437,30 @@ void OnChartEvent(
          break;
 
       case KEY_PARAM_WAVELENGTH:
-         if(CurrentInputMode != INPUT_WAVELENGTH_DAMPING_RATIO)
+         //--- W: wavelength in the wavelength mode, natural frequency
+         //--- omega in the natural frequency mode.
+         if(CurrentInputMode == INPUT_WAVELENGTH_DAMPING_RATIO)
+         {
+            CurrentWavelength = MathMax(
+               MIN_WAVELENGTH,
+               CurrentWavelength + change * WAVELENGTH_STEP
+            );
+         }
+         else if(CurrentInputMode == INPUT_NATURAL_FREQ_DAMPING_FACTOR)
+         {
+            CurrentNaturalFreq = MathMin(
+               MAX_NATURAL_FREQ,
+               MathMax(
+                  MIN_NATURAL_FREQ,
+                  CurrentNaturalFreq + change * NATURAL_FREQ_STEP
+               )
+            );
+         }
+         else
          {
             changed = false;
             break;
          }
-
-         CurrentWavelength = MathMax(
-            MIN_WAVELENGTH,
-            CurrentWavelength + change * WAVELENGTH_STEP
-         );
          break;
 
       case KEY_PARAM_SPRING_POWER:
@@ -1066,11 +1524,421 @@ void OnChartEvent(
 //| Deinitialization                                                 |
 //+------------------------------------------------------------------+
 
+//+------------------------------------------------------------------+
+//| CSV export (InpExportCsv)                                        |
+//|                                                                  |
+//| Captured in OnCalculate, written in OnDeinit. One file per run;   |
+//| optimization is skipped on purpose (it would write one file per   |
+//| pass). The colour column is the same index the chart draws.       |
+//+------------------------------------------------------------------+
+
+string ExportBase()
+{
+   if(ExportBaseFile == "")
+      ExportBaseFile = "MSMA_buffers_" + PresetFilePrefix() + "_" +
+                       IntegerToString(PresetTimestamp());
+
+   return ExportBaseFile;
+}
+
+string ExportFileName()
+{
+   return ExportBase() + ".csv";
+}
+
+string ExportMetaName()
+{
+   return ExportBase() + ".txt";
+}
+
+void CaptureExport(const int rates_total,
+                   const datetime &time[],
+                   const double &open[],
+                   const double &high[],
+                   const double &low[],
+                   const double &close[])
+{
+   if(!InpExportCsv || rates_total < 2)
+      return;
+
+   ArrayResize(ExportTime,   rates_total);
+   ArrayResize(ExportOpen,   rates_total);
+   ArrayResize(ExportHigh,   rates_total);
+   ArrayResize(ExportLow,    rates_total);
+   ArrayResize(ExportClose,  rates_total);
+   ArrayResize(ExportSpring, rates_total);
+   ArrayResize(ExportVelocity, rates_total);
+   ArrayResize(ExportColor,  rates_total);
+
+   int velocities = ArraySize(ExportVelocityChart);
+
+   for(int i = 0; i < rates_total; i++)
+   {
+      ExportTime[i]     = time[i];
+      ExportOpen[i]     = open[i];
+      ExportHigh[i]     = high[i];
+      ExportLow[i]      = low[i];
+      ExportClose[i]    = close[i];
+      ExportSpring[i]   = Buffer[i];
+      ExportVelocity[i] = (i < velocities) ? ExportVelocityChart[i] : 0.0;
+      ExportColor[i]    = ColorBuffer[i];
+   }
+
+   ExportBars  = rates_total;
+   ExportReady = true;
+}
+
+//+------------------------------------------------------------------+
+//| Sidecar metadata (written next to the CSV)                       |
+//|                                                                  |
+//| Everything that does not fit in the price/velocity table: which   |
+//| build produced the file, how the tester was configured, the full  |
+//| input list, the effective parameters, and buffer integrity.       |
+//+------------------------------------------------------------------+
+
+void ExportMetaTxt()
+{
+   string file_name = ExportMetaName();
+   string open_name = file_name;
+
+   if(StringLen(PRESET_COMMON_SUBFOLDER) > 0)
+   {
+      FolderCreate(PRESET_COMMON_SUBFOLDER, FILE_COMMON);
+      open_name = PRESET_COMMON_SUBFOLDER + "\\" + file_name;
+   }
+
+   int handle = FileOpen(
+      open_name,
+      FILE_WRITE | FILE_TXT | FILE_ANSI | FILE_COMMON
+   );
+
+   if(handle == INVALID_HANDLE && open_name != file_name)
+   {
+      handle = FileOpen(
+         file_name,
+         FILE_WRITE | FILE_TXT | FILE_ANSI | FILE_COMMON
+      );
+   }
+
+   if(handle == INVALID_HANDLE)
+   {
+      Print("MassSpringMA: cannot create ", PresetDisplayFolder(), file_name,
+            " error=", GetLastError());
+      return;
+   }
+
+   //--- Summary over the captured buffers.
+   int gray = 0, blue = 0, orange = 0, empties = 0, invalid = 0;
+   double vmin = 0.0, vmax = 0.0, gap_max = 0.0;
+   bool   have_sample = false;
+
+   for(int i = 0; i < ExportBars; i++)
+   {
+      int colour = (int)ExportColor[i];
+
+      if(colour == COLOR_IDX_ORANGE)
+         orange++;
+      else if(colour == COLOR_IDX_BLUE)
+         blue++;
+      else
+         gray++;
+
+      bool spring_ok = (ExportSpring[i] != EMPTY_VALUE);
+
+      if(!spring_ok)
+         empties++;
+
+      if(!MathIsValidNumber(ExportVelocity[i]) || !MathIsValidNumber(ExportSpring[i]))
+      {
+         invalid++;
+         continue;
+      }
+
+      double speed = ExportVelocity[i];
+
+      if(!have_sample)
+      {
+         vmin = speed;
+         vmax = speed;
+         have_sample = true;
+      }
+      else
+      {
+         if(speed < vmin)
+            vmin = speed;
+         if(speed > vmax)
+            vmax = speed;
+      }
+
+      if(spring_ok)
+      {
+         double gap = MathAbs(ExportSpring[i] - ExportClose[i]);
+
+         if(gap > gap_max)
+            gap_max = gap;
+      }
+   }
+
+   //--- Plot colours actually in use (the visual contract of the run).
+   int colour_count = (int)PlotIndexGetInteger(0, PLOT_COLOR_INDEXES);
+   string colours = "";
+
+   for(int c = 0; c < colour_count; c++)
+   {
+      if(c > 0)
+         colours += " ";
+      colours += IntegerToString((int)PlotIndexGetInteger(0, PLOT_LINE_COLOR, c));
+   }
+
+   double pct = (ExportBars > 0) ? 100.0 / (double)ExportBars : 0.0;
+
+   FileWriteString(handle, "MassSpringMA export metadata\r\n");
+   FileWriteString(handle, "companion_csv  = " + ExportFileName() + "\r\n");
+   FileWriteString(handle, "\r\n[build]\r\n");
+   FileWriteString(handle, "compiled_at    = " +
+                   TimeToString(__DATETIME__, TIME_DATE | TIME_SECONDS) +
+                   "  mqlbuild=" + IntegerToString(__MQLBUILD__) + "\r\n");
+   FileWriteString(handle, "terminal_build = " +
+                   IntegerToString((int)TerminalInfoInteger(TERMINAL_BUILD)) +
+                   "  x64=" +
+                   IntegerToString((int)TerminalInfoInteger(TERMINAL_X64)) + "\r\n");
+   FileWriteString(handle, "run_mode       = " +
+                   (MQLInfoInteger(MQL_TESTER) ? "tester" : "live chart") +
+                   "  visual=" + (MQLInfoInteger(MQL_VISUAL_MODE) ? "yes" : "no") +
+                   "  optimization=" + (MQLInfoInteger(MQL_OPTIMIZATION) ? "yes" : "no") +
+                   "\r\n");
+   FileWriteString(handle, "written_at     = " +
+                   TimeToString(TimeLocal(), TIME_DATE | TIME_MINUTES | TIME_SECONDS) +
+                   "  server=" +
+                   TimeToString(TimeCurrent(), TIME_DATE | TIME_MINUTES | TIME_SECONDS) +
+                   "\r\n");
+
+   FileWriteString(handle, "\r\n[chart]\r\n");
+   FileWriteString(handle, "symbol         = " + _Symbol + "\r\n");
+   FileWriteString(handle, "timeframe      = " + PresetTimeframeSuffix() +
+                   " (period=" + IntegerToString(Period()) + " min)\r\n");
+   FileWriteString(handle, "digits, point  = " + IntegerToString(_Digits) + ", " +
+                   DoubleToString(_Point, 8) + "\r\n");
+   FileWriteString(handle, "bars_exported  = " + IntegerToString(ExportBars) + "\r\n");
+   FileWriteString(handle, "first_bar      = " +
+                   TimeToString(ExportTime[ExportBars - 1], TIME_DATE | TIME_SECONDS) +
+                   "\r\n");
+   FileWriteString(handle, "last_bar       = " +
+                   TimeToString(ExportTime[0], TIME_DATE | TIME_SECONDS) + "\r\n");
+
+   //--- Inputs exactly as the run used them, so the file is self-describing.
+   FileWriteString(handle, "\r\n[inputs]\r\n");
+   FileWriteString(handle, "InpSource            = " + IntegerToString((int)InpSource) + "\r\n");
+   FileWriteString(handle, "InpTimeframe         = " + IntegerToString((int)InpTimeframe) + "\r\n");
+   FileWriteString(handle, "InpCandlePriceMode   = " + IntegerToString((int)InpCandlePriceMode) + "\r\n");
+   FileWriteString(handle, "InpMode              = " + IntegerToString((int)InpMode) + "\r\n");
+   FileWriteString(handle, "InpInputMode         = " + IntegerToString((int)InpInputMode) + "\r\n");
+   FileWriteString(handle, "InpAutoLoadPreset    = " + (InpAutoLoadPreset ? "true" : "false") + "\r\n");
+   FileWriteString(handle, "InpMass              = " + DoubleToString(InpMass, 8) + "\r\n");
+   FileWriteString(handle, "InpStiffness         = " + DoubleToString(InpStiffness, 8) + "\r\n");
+   FileWriteString(handle, "InpDamping           = " + DoubleToString(InpDamping, 8) + "\r\n");
+   FileWriteString(handle, "InpWavelength        = " + DoubleToString(InpWavelength, 8) + "\r\n");
+   FileWriteString(handle, "InpDampingRatio      = " + DoubleToString(InpDampingRatio, 8) + "\r\n");
+   FileWriteString(handle, "InpNaturalFreq       = " + DoubleToString(InpNaturalFreq, 8) + "\r\n");
+   FileWriteString(handle, "InpDampingFactor     = " + DoubleToString(InpDampingFactor, 8) + "\r\n");
+   FileWriteString(handle, "InpSpringPower       = " + DoubleToString(InpSpringPower, 8) + "\r\n");
+   FileWriteString(handle, "InpVelocityThreshold = " + DoubleToString(InpVelocityThreshold, 8) + "\r\n");
+   FileWriteString(handle, "InpVelocityGrayPercent = " + DoubleToString(InpVelocityGrayPercent, 4) + "\r\n");
+   FileWriteString(handle, "InpVelocityPower     = " + DoubleToString(InpVelocityPower, 8) + "\r\n");
+   FileWriteString(handle, "InpWidth             = " + IntegerToString(InpWidth) + "\r\n");
+   FileWriteString(handle, "InpExportCsv         = " + (InpExportCsv ? "true" : "false") + "\r\n");
+   FileWriteString(handle, "loaded_preset        = " +
+                   (LoadedPresetFile == "" ? "(inputs)" : LoadedPresetFile) + "\r\n");
+
+   //--- Effective values (after preset load and sanitising).
+   //--- Index grid (InpGridSearch): which slot each parameter came from.
+   FileWriteString(handle, "\r\n[grid]\r\n");
+   FileWriteString(handle, "grid_search          = " +
+                   (InpGridSearch ? "true" : "false") + "\r\n");
+   FileWriteString(handle, "gate_scale           = " +
+                   DoubleToString(InpGridVelGateScale, 8) + "\r\n");
+   GridWriteMeta(handle, "input_mode",     InpGridInputMode,    3, (double)CurrentInputMode);
+   GridWriteMeta(handle, "candle_price",   InpGridCandlePrice,  2, (double)CurrentCandlePriceMode);
+   GridWriteMeta(handle, "mass",           InpGridMass,           ArraySize(GRID_MASS),             CurrentMass);
+   GridWriteMeta(handle, "stiffness",      InpGridStiffness,      ArraySize(GRID_STIFFNESS),        CurrentStiffness);
+   GridWriteMeta(handle, "damping",        InpGridDamping,        ArraySize(GRID_DAMPING),          CurrentDamping);
+   GridWriteMeta(handle, "wavelength",     InpGridWavelength,     ArraySize(GRID_WAVELENGTH),       CurrentWavelength);
+   GridWriteMeta(handle, "damping_ratio",  InpGridDampingRatio,   ArraySize(GRID_DAMPING_RATIO),    CurrentDampingRatio);
+   GridWriteMeta(handle, "natural_freq",   InpGridNaturalFreq,    ArraySize(GRID_NATURAL_FREQ),     CurrentNaturalFreq);
+   GridWriteMeta(handle, "damping_factor", InpGridDampingFactor,  ArraySize(GRID_DAMPING_FACTOR),   CurrentDampingFactor);
+   GridWriteMeta(handle, "spring_power",   InpGridSpringPower,    ArraySize(GRID_SPRING_POWER),     CurrentSpringPower);
+   GridWriteMeta(handle, "velocity_gate",  InpGridVelGate,        ArraySize(GRID_VEL_GATE),
+                 MathPow(VelocityThreshold, 1.0 / VelocityPower));
+   GridWriteMeta(handle, "gray_percent",   InpGridVelGrayPercent, ArraySize(GRID_VEL_GRAY_PERCENT), CurrentGrayPercent);
+
+   FileWriteString(handle, "\r\n[effective]\r\n");
+   FileWriteString(handle, "mass                 = " + DoubleToString(CurrentMass, 8) + "\r\n");
+   FileWriteString(handle, "stiffness            = " + DoubleToString(CurrentStiffness, 8) + "\r\n");
+   FileWriteString(handle, "damping              = " + DoubleToString(CurrentDamping, 8) + "\r\n");
+   FileWriteString(handle, "natural_freq         = " + DoubleToString(CurrentNaturalFreq, 8) +
+                   "   (reaction " + DoubleToString(1.0 / CurrentNaturalFreq, 3) + " bars)\r\n");
+   FileWriteString(handle, "natural_period       = " +
+                   DoubleToString(2.0 * M_PI / CurrentNaturalFreq, 3) + " bars\r\n");
+   FileWriteString(handle, "damping_ratio        = " + DoubleToString(CurrentDampingRatio, 8) + "\r\n");
+   FileWriteString(handle, "crit_damping_ratio   = " +
+                   DoubleToString(Spring.CriticalDampingRatio(), 8) + "\r\n");
+   FileWriteString(handle, "damping_factor       = " + DoubleToString(CurrentDampingFactor, 8) + "\r\n");
+   FileWriteString(handle, "spring_power         = " + DoubleToString(CurrentSpringPower, 8) + "\r\n");
+   FileWriteString(handle, "velocity_threshold   = " + DoubleToString(VelocityThreshold, 8) + "\r\n");
+   FileWriteString(handle, "velocity_power       = " + DoubleToString(VelocityPower, 8) + "\r\n");
+   FileWriteString(handle, "velocity_gate        = " +
+                   DoubleToString(MathPow(VelocityThreshold, 1.0 / VelocityPower), 8) +
+                   " price/bar   (threshold^(1/power))\r\n");
+   FileWriteString(handle, "gray_level           = " + DoubleToString(VelocityGrayLevel, 8) + "\r\n");
+   FileWriteString(handle, "candle_price_mode    = " +
+                   IntegerToString((int)CurrentCandlePriceMode) +
+                   "   (0 wick, 1 threepoint)\r\n");
+   FileWriteString(handle, "width                = " + IntegerToString(CurrentWidth) + "\r\n");
+   FileWriteString(handle, "plot_colours         = " + colours + "   (index " +
+                   "0=gray 1=blue 2=orange)\r\n");
+
+   //--- Buffer integrity: catches diverged or partially filled buffers.
+   FileWriteString(handle, "\r\n[buffers]\r\n");
+   FileWriteString(handle, "orange_bars          = " + IntegerToString(orange) +
+                   "  (" + DoubleToString(orange * pct, 2) + "%)\r\n");
+   FileWriteString(handle, "gray_bars            = " + IntegerToString(gray) +
+                   "  (" + DoubleToString(gray * pct, 2) + "%)\r\n");
+   FileWriteString(handle, "blue_bars            = " + IntegerToString(blue) +
+                   "  (" + DoubleToString(blue * pct, 2) + "%)\r\n");
+   FileWriteString(handle, "empty_spring_bars    = " + IntegerToString(empties) + "\r\n");
+   FileWriteString(handle, "invalid_numbers      = " + IntegerToString(invalid) + "\r\n");
+   FileWriteString(handle, "velocity_min         = " + DoubleToString(vmin, 8) + "\r\n");
+   FileWriteString(handle, "velocity_max         = " + DoubleToString(vmax, 8) + "\r\n");
+   FileWriteString(handle, "max_abs_spring_close = " + DoubleToString(gap_max, 8) +
+                   " price  (" + DoubleToString(gap_max / _Point, 1) + " points)");
+   FileWriteString(handle, "   <- large values mean the spring diverged\r\n");
+
+   FileWriteString(handle, "\r\n[legend]\r\n");
+   FileWriteString(handle, "csv_columns = time,open,high,low,close,spring,velocity,vel_mapped,color\r\n");
+   FileWriteString(handle, "color       = 0 gray, 1 blue, 2 orange\r\n");
+   FileWriteString(handle, "orange      = |velocity|^velocity_power >= velocity_threshold\r\n");
+   FileWriteString(handle, "gray        = between gray_level and velocity_threshold\r\n");
+   FileWriteString(handle, "blue        = below gray_level\r\n");
+
+   FileClose(handle);
+
+   Print("MassSpringMA: metadata exported to Common\\",
+         PresetDisplayFolder(), file_name);
+}
+
+//+------------------------------------------------------------------+
+//| CSV export                                                       |
+//|                                                                  |
+//| Header is written once, rows are appended for bars not yet        |
+//| written. Tester agents do not reliably call OnDeinit (they close  |
+//| the connection first), so the file is flushed during the run as   |
+//| well - a stopped or killed test still leaves a valid CSV.         |
+//+------------------------------------------------------------------+
+
+bool ExportCsv(const bool final_pass = false)
+{
+   if(!InpExportCsv || !ExportReady || ExportBars < 2)
+      return false;
+
+   if(MQLInfoInteger(MQL_OPTIMIZATION))
+   {
+      if(final_pass)
+         Print("MassSpringMA: CSV export skipped during optimization",
+               " (it would write one file per pass)");
+
+      return false;
+   }
+
+   string file_name = ExportFileName();
+   string open_name = file_name;
+
+   if(StringLen(PRESET_COMMON_SUBFOLDER) > 0)
+   {
+      FolderCreate(PRESET_COMMON_SUBFOLDER, FILE_COMMON);
+      open_name = PRESET_COMMON_SUBFOLDER + "\\" + file_name;
+   }
+
+   bool fresh = !FileIsExist(open_name, FILE_COMMON);
+
+   int handle = FileOpen(
+      open_name,
+      FILE_READ | FILE_WRITE | FILE_TXT | FILE_ANSI | FILE_COMMON
+   );
+
+   if(handle == INVALID_HANDLE && open_name != file_name)
+   {
+      open_name = file_name;
+      fresh     = !FileIsExist(open_name, FILE_COMMON);
+
+      handle = FileOpen(
+         open_name,
+         FILE_READ | FILE_WRITE | FILE_TXT | FILE_ANSI | FILE_COMMON
+      );
+   }
+
+   if(handle == INVALID_HANDLE)
+   {
+      Print("MassSpringMA: cannot open ", PresetDisplayFolder(), file_name,
+            " error=", GetLastError());
+      return false;
+   }
+
+   if(!fresh)
+      FileSeek(handle, 0, SEEK_END);
+
+   //--- Plain CSV: one header row, then one row per bar. FileWrite appends
+   //--- the line break itself in text mode, so no manual CRLF is needed.
+   //--- Everything that is not a table column lives in the companion .txt.
+   if(fresh)
+      FileWrite(handle, "time,open,high,low,close,spring,velocity,vel_mapped,color");
+
+   int appended = 0;
+
+   for(int i = ExportBars - 1; i >= 0; i--)
+   {
+      if(ExportLastStamp != 0 && ExportTime[i] <= ExportLastStamp)
+         continue;
+
+      string spring = (ExportSpring[i] == EMPTY_VALUE)
+                      ? ""
+                      : DoubleToString(ExportSpring[i], _Digits);
+
+      FileWrite(handle,
+         TimeToString(ExportTime[i], TIME_DATE | TIME_SECONDS) + "," +
+         DoubleToString(ExportOpen[i],  _Digits) + "," +
+         DoubleToString(ExportHigh[i],  _Digits) + "," +
+         DoubleToString(ExportLow[i],   _Digits) + "," +
+         DoubleToString(ExportClose[i], _Digits) + "," +
+         spring + "," +
+         DoubleToString(ExportVelocity[i], 6) + "," +
+         DoubleToString(VelocityMapped(ExportVelocity[i]), 8) + "," +
+         IntegerToString((int)ExportColor[i]));
+
+      ExportLastStamp = ExportTime[i];
+      appended++;
+   }
+
+   FileClose(handle);
+
+   ExportFlushedBars = ExportBars;
+
+   //--- The sidecar is rewritten on every flush, so it exists even when the
+   //--- tester kills the agent without calling OnDeinit.
+   ExportMetaTxt();
+
+   if(final_pass)
+      Print("MassSpringMA: exported ", ExportBars, " bars (+", appended,
+            " appended now) to Common\\", PresetDisplayFolder(), file_name);
+
+   return true;
+}
 void OnDeinit(const int reason)
 {
    ObjectDelete(0, PRESET_BUTTON_NAME);
 
    Comment("");
+
+   ExportCsv(true);
 }
 
 //+------------------------------------------------------------------+
@@ -1095,7 +1963,7 @@ double GetWickPrice(const MqlRates &candle)
 
 double GetCandlePrice(const MqlRates &candle, const double reference)
 {
-   if(InpCandlePriceMode != CANDLE_PRICE_THREEPOINT)
+   if(CurrentCandlePriceMode != CANDLE_PRICE_THREEPOINT)
       return GetWickPrice(candle);
 
    //--- No moving average yet (first bar): keep the wick definition.
@@ -1258,6 +2126,14 @@ bool RebuildTickHistory(
       {
          Buffer[i]      = spring_values[shift];
          ColorBuffer[i] = (double)VelocityColorIndex(spring_speed[shift]);
+
+         if(InpExportCsv)
+         {
+            if(ArraySize(ExportVelocityChart) != rates_total)
+               ArrayResize(ExportVelocityChart, rates_total);
+
+            ExportVelocityChart[i] = spring_speed[shift];
+         }
       }
    }
 
@@ -1281,6 +2157,10 @@ int OnCalculate(
    const int &spread[]
 )
 {
+   //--- Auto-load is on but no preset exists: nothing to calculate.
+   if(PresetUnavailable)
+      return 0;
+
    if(rates_total < 2)
       return 0;
 
@@ -1372,8 +2252,20 @@ int OnCalculate(
       Buffer[0]      = Spring.Value();
       ColorBuffer[0] = (double)VelocityColorIndex(Spring.Velocity());
 
+      if(InpExportCsv && ArraySize(ExportVelocityChart) > 0)
+         ExportVelocityChart[0] = Spring.Velocity();
+
       if(InpMode == MODE_INTERACTIVE)
          UpdateStatus();
+
+      if(InpExportCsv)
+      {
+         CaptureExport(rates_total, time, open, high, low, close);
+
+         //--- Tester agents may never reach OnDeinit: flush as we go.
+         if(ExportBars - ExportFlushedBars >= EXPORT_FLUSH_BARS)
+            ExportCsv(false);
+      }
 
       return rates_total;
    }
@@ -1461,24 +2353,44 @@ int OnCalculate(
    ArrayInitialize(Buffer, EMPTY_VALUE);
    ArrayInitialize(ColorBuffer, 0);
 
+   //--- When the source timeframe is the chart timeframe the source
+   //--- bar index IS the chart bar index, so the iBarShift() lookup is
+   //--- skipped. This loop runs once per bar over the whole history and
+   //--- dominates the cost of an optimization pass.
+   bool same_timeframe = (source_tf == PERIOD_CURRENT);
+
    for(int i = rates_total - 1; i >= 0; i--)
    {
-      int shift = iBarShift(
-         _Symbol,
-         source_tf,
-         time[i],
-         false
-      );
+      int shift = same_timeframe
+                  ? i
+                  : iBarShift(_Symbol, source_tf, time[i], false);
 
       if(shift >= 0 && shift < copied)
       {
          Buffer[i]      = spring_values[shift];
          ColorBuffer[i] = (double)VelocityColorIndex(spring_speed[shift]);
+
+         if(InpExportCsv)
+         {
+            if(ArraySize(ExportVelocityChart) != rates_total)
+               ArrayResize(ExportVelocityChart, rates_total);
+
+            ExportVelocityChart[i] = spring_speed[shift];
+         }
       }
    }
 
    if(InpMode == MODE_INTERACTIVE)
       UpdateStatus();
+
+   if(InpExportCsv)
+   {
+      CaptureExport(rates_total, time, open, high, low, close);
+
+      //--- Tester agents may never reach OnDeinit: flush as we go.
+      if(ExportBars - ExportFlushedBars >= EXPORT_FLUSH_BARS)
+         ExportCsv(false);
+   }
 
    return rates_total;
 }
@@ -1498,5 +2410,18 @@ Oscillating    1.0	0.5         0.1
 Important: This is a discrete simulation with a fixed time step. 
 Large stiffness and low damping can make the numerical integration unstable. 
 Start with small stiffness values.
+
+Damping factor (delta = zeta / zeta*):
+The discrete integrator is critically damped at zeta* = 1 - omega/2
+(omega in rad/bar, one bar step), not at zeta = 1. With
+InpInputMode = NaturalFreq-DampingFactor:
+
+Profile        delta   Behaviour
+Impulse        0.5-0.7 overshoots, large velocity on a single bar
+Baseline       ~1.0    no overshoot, fastest monotone response
+Centreline     1.2-2.0 laggy but never overshoots a reversal
+
+delta is scale free: price level cancels, so the same delta means the
+same shape on any symbol. Only omega is timeframe dependent.
 
 */
