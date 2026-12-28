@@ -1,4 +1,4 @@
-﻿//+------------------------------------------------------------------+
+//+------------------------------------------------------------------+
 //|                                  SelfOptimizerBands-Export.mq5   |
 //|                                      Copyright 2026, Mehdi Safar |
 //|                         https://www.mql5.com/en/users/lzurawski1 |
@@ -1595,6 +1595,8 @@ int OnCalculate(const int rates_total,
 • New model: cubic B-spline alongside the polynomial.
 • New option: Dynamic Period (activity-based window, intraday).
 • Faster: single-pass validation, no external library, one fit per candle.
+
+extrapolate bars removed
 
 Inputs were renamed and templates from the previous version do not load —
 please re-apply your settings once. The window repaints on each new candle,
