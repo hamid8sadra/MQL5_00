@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "description": "Visual specification for opportunity rectangles and entry lines. Referenced by Prompts/00_system/visualization_policy.md.",
+  "object_prefix": "FI",
+  "name_pattern": "{PREFIX}_{SYMBOL}_{TF}_{YYYYMMDDHHMM}_{SIDE}",
+  "name_example": "FI_XAUUSD_H1_20270105T0900_BUY",
+  "rectangle": {
+    "profit_color": "clrDodgerBlue",
+    "loss_color": "clrTomato",
+    "fill": true,
+    "back": true,
+    "border_type": "STYLE_SOLID",
+    "border_width": 1,
+    "selection": false,
+    "selectable": false,
+    "hide_tooltip": false
+  },
+  "entry_line": {
+    "type": "hline",
+    "color": "clrDimGray",
+    "style": "STYLE_DOT",
+    "width": 1,
+    "label_suffix": "entry"
+  },
+  "labels": {
+    "show_entry": true,
+    "show_sl": true,
+    "show_tp": true,
+    "font": "Trebuchet MS",
+    "font_size": 8,
+    "anchor": "ANCHOR_LEFT"
+  },
+  "constraints": {
+    "chart_timeframe_must_equal": "{EXECUTION_TF}",
+    "width_in_candles": "{LIFETIME_CANDLES}",
+    "profit_region": "above entry for BUY, below entry for SELL",
+    "loss_region": "below entry for BUY, above entry for SELL",
+    "one_visual_per_opportunity": true,
+    "never_touch_foreign_objects": true
+  }
+}

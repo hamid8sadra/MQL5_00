@@ -1,0 +1,57 @@
+{
+  "schema_version": 1,
+  "symbol": "XAUUSD",
+  "display_name": "Gold vs US Dollar",
+  "enabled": true,
+  "asset_class": "metal",
+  "aliases": ["GOLD", "XAUUSD.", "XAUUSDm", "XAUUSD.a", "XAU/USD"],
+  "quote_currency": "USD",
+  "contract": {
+    "digits": 2,
+    "point": 0.01,
+    "tick_size": 0.01,
+    "contract_size": 100,
+    "volume_min": 0.01,
+    "volume_max": 100.0,
+    "volume_step": 0.01,
+    "verified_against_broker": false,
+    "verification_note": "Values are planning defaults. Read the live values from the terminal (symbol properties / MarketInfo equivalents) before sizing or placing anything; never hard-code them in prompts."
+  },
+  "sessions": {
+    "timezone": "UTC",
+    "note": "Gold trades near 23 hours/day with a short daily break and a weekly close. Exact session boundaries are broker-specific and must be read from the terminal, not assumed.",
+    "thin_periods": ["weekly close to weekly open", "major holiday sessions", "first minutes after a long holiday"]
+  },
+  "timeframes": {
+    "context_timeframe": "D1",
+    "execution_timeframe": "H1"
+  },
+  "parameters": {
+    "lifetime_candles": 25,
+    "min_rr": 2.0
+  },
+  "news": {
+    "lookback_days": 7,
+    "lookahead_days": 14,
+    "drivers": [
+      "US monetary policy and rate expectations",
+      "US inflation, employment and growth data",
+      "US real yields and Treasury yields",
+      "US Dollar strength",
+      "official-sector and central-bank gold demand",
+      "geopolitical and safe-haven flows",
+      "risk sentiment across equities and credit"
+    ],
+    "keywords": ["gold", "XAU", "bullion", "Fed", "FOMC", "CPI", "PCE", "NFP", "nonfarm", "Treasury", "real yields", "central bank gold", "bullion reserves"],
+    "blacklist_keywords": ["GOLD stock ticker", "Barrick", "Newmont", "gold miner earnings"],
+    "blacklist_note": "Exclude equity-ticker and mining-company items: 'GOLD' is also a stock symbol and produces false positives in headline feeds."
+  },
+  "chart": {
+    "object_prefix": "FI",
+    "chart_timeframe": "H1"
+  },
+  "notes": [
+    "Keep this file symbol-local. Anything that applies to every symbol belongs in Config/.",
+    "Changing context_timeframe or execution_timeframe here is the only step needed to re-target the generic prompts."
+  ]
+}

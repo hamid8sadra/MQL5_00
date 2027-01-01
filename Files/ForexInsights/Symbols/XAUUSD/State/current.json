@@ -1,0 +1,134 @@
+{
+  "schema_version": 1,
+  "symbol": "XAUUSD",
+  "updated_at": "2027-01-01T06:33:00Z",
+  "data_status": "partial",
+  "context": {
+    "timeframe": "D1",
+    "as_of": "2026-12-31T00:00:00Z",
+    "direction": "bearish",
+    "regime": "trend",
+    "zones": {
+      "support": [
+        {
+          "low": 3509.14,
+          "high": 3521.66,
+          "basis_note": "closed-candle swing low 2026-12-31 (3509.14) and close of 2026-12-30 (3521.66); most recent D1 floor"
+        },
+        {
+          "low": 3426.59,
+          "high": 3502.81,
+          "basis_note": "2026-11-20 low 3502.81 to 2026-11-25 low 3426.59; November basing area holding the 2026 low"
+        }
+      ],
+      "resistance": [
+        {
+          "low": 3593.99,
+          "high": 3643.21,
+          "basis_note": "2026-12-31 high 3593.99 to 2026-12-28 high 3643.21; the most recent lower-high cluster"
+        },
+        {
+          "low": 3719.19,
+          "high": 3747.74,
+          "basis_note": "2026-12-14 high 3747.74 to 2026-12-18 high 3719.19; broken December support, now overhead supply"
+        },
+        {
+          "low": 3823.12,
+          "high": 3852.18,
+          "basis_note": "2026-12-07 high 3823.12 to 2026-12-09 high 3852.18; top of the December recovery"
+        }
+      ]
+    },
+    "swings": {
+      "high": {
+        "price": 3643.21,
+        "date": "2026-12-28",
+        "basis_note": "confirmed D1 swing high; followed by lower highs 3624.05 (2026-12-29) and 3593.99 (2026-12-31)"
+      },
+      "low": {
+        "price": 3509.14,
+        "date": "2026-12-31",
+        "basis_note": "latest closed D1 low; not yet confirmed as a swing low because no higher low has formed after it"
+      }
+    },
+    "volatility": {
+      "level": "elevated",
+      "range_quote": 84.85,
+      "range_points": 8485
+    },
+    "invalidation": {
+      "bullish_break": 3643.21,
+      "bearish_break": 3509.14
+    },
+    "evidence_for": [
+      "Lower highs on closed D1 bars since 2026-12-09: 3852.18 -> 3747.74 -> 3719.19 -> 3643.21 -> 3593.99 (fact, D1 bars).",
+      "Lower lows on closed D1 bars: 3692.03 (2026-12-10) -> 3613.58 -> 3567.84 -> 3537.49 -> 3509.14 (2026-12-31) (fact, D1 bars).",
+      "The 2026 structure is a decline from the 2026-01-29 high of 5598.03; the last closed bar at 3568.52 is 36.3% below that high and 4.1% above the 2026-11-25 low of 3426.59 (fact).",
+      "December 2026 D1 ranges averaged about 88.9 USD (about 8890 points) over 22 closed bars, excluding the zero-range 2026-12-25 holiday bar; the last closed bar ranged 84.85 USD / 8485 points, so volatility is elevated and consistent with trend continuation rather than compression (interpretation, basis: D1 high-low per bar).",
+      "The last closed D1 bar closed at 3568.52, below the 3593.99-3643.21 resistance band (fact)."
+    ],
+    "evidence_against": [
+      "The last closed D1 bar (2026-12-31) is a bullish reversal bar: open 3519.79, low 3509.14, close 3568.52, closing in the upper 70% of its 84.85 range off the session low - a bounce against the short side (fact).",
+      "Price sits in the lower third (33.4%) of the 2026-11-25 to 2026-12-09 range 3426.59-3852.18, i.e. inside the range rather than at a structural extreme, so location alone gives no edge (interpretation, basis: D1 swings).",
+      "No H1 confirmation exists: only 89 closed H1 bars were available, below analysis.min_bars_required = 200, so the execution timeframe could not be computed (degradation_policy.md section 2).",
+      "2027-01-01 is a holiday session; the only H1 bar of the day is a zero-range print at 3558.53, so the latest price is not a liquid market print (fact).",
+      "All 6 gold headlines retrieved for the 7-day window are commentary or speculation, not confirmed data, so news cannot corroborate the direction (fact, see news record)."
+    ],
+    "confidence": "medium",
+    "last_record_id": "20270101T063300Z-7f3a91-CONTEXT-01"
+  },
+  "news": {
+    "as_of": "2027-01-01T06:33:00Z",
+    "calendar_status": "unavailable",
+    "window": {
+      "days_back": 7,
+      "days_forward": 14
+    },
+    "themes": [
+      "US yields and a higher-rate backdrop described as pressuring gold (DailyForex commentary 2026-12-28 and 2026-12-29)",
+      "Gold repeatedly described as testing or at risk of breaking support (DailyForex 2026-12-30)",
+      "January outlook pending; monthly forecast published 2026-12-31 with no directional claim in the headline"
+    ],
+    "risk_windows": [],
+    "net_bias": "bearish",
+    "evidence": [
+      "7 headlines retrieved for the last 7 days; 1 excluded by profile.news.blacklist_keywords (Zacks, 'Gold.com (GOLD)', 2026-12-29T21:50Z - equity ticker, not bullion).",
+      "DailyForex 2026-12-28T09:36Z 'XAU/USD Forecast - 28/12: Higher Rates Limit Recovery' - commentary, medium importance, bias bearish, priced_in unknown.",
+      "DailyForex 2026-12-28T11:16Z 'XAU/USD Forecast 28/12: Gold Is Struggling to Find Buyers' - commentary, medium importance, bias bearish, priced_in unknown.",
+      "DailyForex 2026-12-29T05:10Z 'XAU/USD Forecast - 29/12: Rising US Yields Weigh on Gold' - commentary, medium importance, bias bearish, priced_in unknown.",
+      "MarketWatch 2026-12-29T14:41Z 'Opinion: Gold could bottom well before the Fed stops raising rates - if it hasn't already' - speculation, low importance, bias bullish, priced_in unknown.",
+      "DailyForex 2026-12-30T05:07Z 'XAU/USD Forecast - 30/12: Gold Risks Breaking Support' - commentary, medium importance, bias bearish, priced_in unknown.",
+      "DailyForex 2026-12-31T07:26Z 'Gold Monthly Forecast: January 2027' - commentary, medium importance, bias unclear, priced_in unknown.",
+      "No scheduled events could be timed: the economic calendar source is not available in this session, so event risk for the 14-day lookahead is unquantified (degradation_policy.md section 2)."
+    ],
+    "last_record_id": "20270101T063300Z-7f3a91-NEWS-01"
+  },
+  "execution": {
+    "timeframe": "H1",
+    "as_of": "2027-01-01T06:33:00Z",
+    "last_closed_bar_at": "2027-01-01T01:00:00Z",
+    "last_closed_bar_close": 3558.53,
+    "bias": "unknown",
+    "no_trade_reasons": [
+      "H1 history available in this session is 89 closed bars (2026-12-28T01:00Z to 2027-01-01T01:00Z), below analysis.min_bars_required = 200 and timeframes.bars_required.execution = 500; degradation_policy.md section 2 blocks structure computation on this sample, so no execution-timeframe setup can be confirmed.",
+      "positions_snapshot.source = unavailable (no account source in this session) and risk.block_new_trades_when_positions_unknown = true, so no opportunity may be marked active (execution_policy.md section 3.5).",
+      "2027-01-01 is a holiday session: the only H1 bar of the day is a zero-range print at 3558.53 (open = high = low = close); degradation_policy.md section 3 tags it thin and it may not create, confirm or invalidate a signal.",
+      "The economic calendar is unavailable, so high-importance event risk over the opportunity lifetime cannot be excluded (execution_policy.md section 3.7, degradation_policy.md section 2).",
+      "The D1 context bias is bearish but the last closed D1 bar (2026-12-31) closed at 3568.52 near the top of its 84.85 range, off the 3509.14 low: a bounce against the short side with no closed-candle rejection at resistance to sell into.",
+      "Price at 3568.52 is inside the 3426.59-3852.18 range and below the 3593.99-3643.21 resistance band with no measured-move or zone edge within reach for a 2.0 risk/reward entry that is not already extended."
+    ],
+    "positions_snapshot": {
+      "source": "unavailable",
+      "count": null,
+      "items": []
+    },
+    "execution_decision": "none",
+    "confidence": "low",
+    "last_record_id": "20270101T063300Z-7f3a91-EXECUTION-01"
+  },
+  "position_review": {
+    "as_of": "2027-01-01T06:33:00Z",
+    "items": [],
+    "last_record_id": "20270101T063300Z-7f3a91-POSITION_REVIEW-01"
+  }
+}

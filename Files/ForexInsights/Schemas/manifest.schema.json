@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ForexInsights/Schemas/manifest.schema.json",
+  "title": "Collection manifest",
+  "schema_version": 1,
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["manifest_version", "collection", "generated_at", "load_order", "files"],
+  "properties": {
+    "manifest_version": { "type": "integer", "const": 1 },
+    "collection": { "type": "string" },
+    "generated_at": { "type": "string", "format": "date-time" },
+    "load_order": { "type": "array", "items": { "type": "string" } },
+    "files": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "role", "version", "mutable"],
+        "properties": {
+          "path": { "type": "string" },
+          "role": {
+            "enum": ["readme", "changelog", "manifest", "prompt", "template", "config", "schema", "state", "journal", "report", "evidence", "archive"]
+          },
+          "version": { "type": "string" },
+          "mutable": { "type": "boolean" },
+          "notes": { "type": "string" }
+        }
+      }
+    }
+  }
+}

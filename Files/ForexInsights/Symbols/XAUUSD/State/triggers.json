@@ -1,0 +1,63 @@
+{
+  "schema_version": 1,
+  "symbol": "XAUUSD",
+  "updated_at": "2027-01-01T06:33:00Z",
+  "next_trigger_seq": 5,
+  "triggers": [
+    {
+      "id": "XAUUSD-TRG-0001",
+      "symbol": "XAUUSD",
+      "type": "datetime",
+      "timeframe": "D1",
+      "at_utc": "2027-01-04T00:00:00Z",
+      "status": "pending",
+      "created_at": "2027-01-01T06:33:00Z",
+      "expires_at": "2027-01-05T00:00:00Z",
+      "fired_at": null,
+      "source_record_id": "20270101T063300Z-7f3a91-CONTEXT-01",
+      "note": "Coverage fallback before the first full session of 2027: re-read the D1 close and re-attempt H1 structure once at least 200 closed H1 bars exist. Assumption: 2027-01-01 is a holiday and 2027-01-04T00:00Z is used as a review time, not a verified broker session boundary (profile.sessions.note)."
+    },
+    {
+      "id": "XAUUSD-TRG-0002",
+      "symbol": "XAUUSD",
+      "type": "structure_break",
+      "timeframe": "D1",
+      "level": 3509.14,
+      "direction": "below",
+      "status": "pending",
+      "created_at": "2027-01-01T06:33:00Z",
+      "expires_at": "2027-01-08T00:00:00Z",
+      "fired_at": null,
+      "source_record_id": "20270101T063300Z-7f3a91-CONTEXT-01",
+      "note": "Named invalidation level invalidation.bearish_break in State/current.json: a D1 close below 3509.14 confirms bearish continuation. Expiry extended from the default +1 context candle to 2027-01-08 because of the New Year holiday gap."
+    },
+    {
+      "id": "XAUUSD-TRG-0003",
+      "symbol": "XAUUSD",
+      "type": "structure_break",
+      "timeframe": "D1",
+      "level": 3643.21,
+      "direction": "above",
+      "status": "pending",
+      "created_at": "2027-01-01T06:33:00Z",
+      "expires_at": "2027-01-08T00:00:00Z",
+      "fired_at": null,
+      "source_record_id": "20270101T063300Z-7f3a91-CONTEXT-01",
+      "note": "Named invalidation level invalidation.bullish_break in State/current.json: a D1 close above 3643.21 breaks the lower-high sequence and falsifies the bearish context. Expiry extended for the New Year holiday gap."
+    },
+    {
+      "id": "XAUUSD-TRG-0004",
+      "symbol": "XAUUSD",
+      "type": "price_cross_close",
+      "timeframe": "H1",
+      "level": 3593.99,
+      "direction": "above",
+      "status": "pending",
+      "created_at": "2027-01-01T06:33:00Z",
+      "expires_at": "2027-01-08T00:00:00Z",
+      "fired_at": null,
+      "source_record_id": "20270101T063300Z-7f3a91-EXECUTION-01",
+      "note": "Lower edge of the 3593.99-3643.21 resistance band. A closed H1 candle above it puts price back into the band, which is the first location where a short could carry a stop above the 2026-12-28 swing high 3643.21 with at least 2.0 reward-to-risk to 3509.14. No news_event trigger could be proposed because the calendar is unavailable."
+    }
+  ]
+}

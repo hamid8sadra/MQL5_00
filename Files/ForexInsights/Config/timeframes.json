@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "description": "Timeframe registry. A timeframe exists only here; prompts never hard-code one.",
+  "roles": {
+    "context": ["W1", "D1", "H4"],
+    "execution": ["H4", "H1", "M30", "M15"]
+  },
+  "defaults": {
+    "context": "D1",
+    "execution": "H1"
+  },
+  "minutes": {
+    "M1": 1,
+    "M5": 5,
+    "M15": 15,
+    "M30": 30,
+    "H1": 60,
+    "H4": 240,
+    "D1": 1440,
+    "W1": 10080,
+    "MN1": 43200
+  },
+  "bars_required": {
+    "context": 200,
+    "execution": 500
+  },
+  "notes": [
+    "Adding a token to roles or minutes is sufficient to make it usable; no prompt edit is needed.",
+    "execution must be a lower or equal duration than context.",
+    "lifetime in candles is converted to wall-clock time using minutes[tf]."
+  ]
+}

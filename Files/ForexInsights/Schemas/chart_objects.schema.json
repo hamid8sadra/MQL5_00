@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ForexInsights/Schemas/chart_objects.schema.json",
+  "title": "Owned chart object registry",
+  "schema_version": 1,
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "symbol", "updated_at", "objects"],
+  "properties": {
+    "schema_version": { "type": "integer", "const": 1 },
+    "symbol": { "type": "string" },
+    "updated_at": { "type": ["string", "null"], "format": "date-time" },
+    "objects": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["object_name", "symbol", "timeframe", "kind", "opportunity_id", "created_at", "status"],
+        "properties": {
+          "object_name": { "type": "string", "pattern": "^FI_" },
+          "symbol": { "type": "string" },
+          "timeframe": { "type": "string" },
+          "kind": { "enum": ["rectangle_profit", "rectangle_loss", "entry_line"] },
+          "opportunity_id": { "type": "string" },
+          "created_at": { "type": "string", "format": "date-time" },
+          "status": { "enum": ["active", "archived", "removed"] }
+        }
+      }
+    }
+  }
+}

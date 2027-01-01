@@ -1,0 +1,63 @@
+{
+  "fetched_at": "2027-01-01T06:33:00Z",
+  "symbol": "XAUUSD",
+  "source": "MetaTrader public market data (symbol news)",
+  "window": { "since_minutes": 10080, "limit": 60 },
+  "url": "https://www.metatrader.com/en/symbols/xauusd",
+  "items": [
+    {
+      "title": "Gold Monthly Forecast: January 2027",
+      "provider": "DailyForex",
+      "published_at": "2026-12-31T07:26:00Z",
+      "url": "https://www.dailyforex.com/forex-technical-analysis/2026/12/gold-monthly-forecast-31-december-2026/253362",
+      "used": true
+    },
+    {
+      "title": "XAU/USD Forecast - 30/12: Gold Risks Breaking Support",
+      "provider": "DailyForex",
+      "published_at": "2026-12-30T05:07:00Z",
+      "url": "https://www.dailyforex.com/forex-technical-analysis/2026/12/gold-forecast-30-december-2026/253306",
+      "used": true
+    },
+    {
+      "title": "Gold.com (GOLD) Declines More Than Market: Some Information for Investors",
+      "provider": "Zacks",
+      "published_at": "2026-12-29T21:50:03Z",
+      "url": "https://www.zacks.com/stock/news/3052392/gold-com-gold-declines-more-than-market-some-information-for-investors",
+      "used": false,
+      "exclusion_reason": "profile.news.blacklist_keywords: equity ticker GOLD, not bullion"
+    },
+    {
+      "title": "Opinion: Gold could bottom well before the Fed stops raising rates - if it hasn't already",
+      "provider": "MarketWatch",
+      "published_at": "2026-12-29T14:41:00Z",
+      "url": "https://www.marketwatch.com/story/gold-could-bottom-well-before-the-fed-stops-raising-rates-if-it-hasnt-already-b78d6126",
+      "used": true
+    },
+    {
+      "title": "XAU/USD Forecast - 29/12: Rising US Yields Weigh on Gold",
+      "provider": "DailyForex",
+      "published_at": "2026-12-29T05:10:00Z",
+      "url": "https://www.dailyforex.com/forex-technical-analysis/2026/12/gold-forecast-29-december-2026/253253",
+      "used": true
+    },
+    {
+      "title": "XAU/USD Forecast 28/12: Gold Is Struggling to Find Buyers",
+      "provider": "DailyForex",
+      "published_at": "2026-12-28T11:16:00Z",
+      "url": "https://www.dailyforex.com/forex-technical-analysis/2026/12/gold-forecast-december-28-2026/253226",
+      "used": true
+    },
+    {
+      "title": "XAU/USD Forecast - 28/12: Higher Rates Limit Recovery",
+      "provider": "DailyForex",
+      "published_at": "2026-12-28T09:36:00Z",
+      "url": "https://www.dailyforex.com/forex-technical-analysis/2026/12/gold-forecast-28-december-2026/253208",
+      "used": true
+    }
+  ],
+  "calendar": {
+    "status": "unavailable",
+    "note": "No economic calendar source was available in this session; no event time was asserted."
+  }
+}

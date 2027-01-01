@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "description": "Symbol registry. Each enabled code maps to Symbols/<code>/profile.json.",
+  "symbols": [
+    {
+      "code": "XAUUSD",
+      "folder": "Symbols/XAUUSD",
+      "enabled": true,
+      "asset_class": "metal",
+      "aliases": ["GOLD", "XAUUSD.", "XAUUSDm", "XAUUSD.a", "XAU/USD"]
+    }
+  ],
+  "alias_map": {
+    "GOLD": "XAUUSD",
+    "XAUUSD.": "XAUUSD",
+    "XAUUSDm": "XAUUSD",
+    "XAUUSD.a": "XAUUSD",
+    "XAU/USD": "XAUUSD"
+  },
+  "resolution_note": "Resolve a broker suffix to its registry code before reading any profile or state file. Unknown symbols must be reported as unavailable, never guessed."
+}

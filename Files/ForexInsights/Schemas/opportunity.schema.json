@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ForexInsights/Schemas/opportunity.schema.json",
+  "title": "Opportunity store",
+  "schema_version": 1,
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "symbol", "updated_at", "active", "watch", "closed"],
+  "properties": {
+    "schema_version": { "type": "integer", "const": 1 },
+    "symbol": { "type": "string" },
+    "updated_at": { "type": ["string", "null"], "format": "date-time" },
+    "next_opportunity_seq": { "type": "integer", "minimum": 1 },
+    "active": { "type": "array", "maxItems": 3, "items": { "$ref": "#/$defs/opportunity" } },
+    "watch": { "type": "array", "items": { "$ref": "#/$defs/watchItem" } },
+    "closed": { "type": "array", "items": { "$ref": "#/$defs/closedItem" } }
+  },
+  "$defs": {
+    "opportunity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id", "run_id", "symbol", "timeframe", "side", "entry", "stop_loss",
+        "take_profit", "risk_reward", "status", "created_at", "expires_at",
+        "lifetime_candles", "confidence"
+      ],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[A-Z0-9._-]+-OPP-[0-9]{4,}$" },
+        "run_id": { "type": "string" },
+        "record_id": { "type": ["string", "null"] },
+        "symbol": { "type": "string" },
+        "timeframe": { "type": "string" },
+        "side": { "enum": ["BUY", "SELL"] },
+        "entry": { "type": "number" },
+        "stop_loss": { "type": "number" },
+        "take_profit": { "type": "number" },
+        "risk_reward": { "type": "number", "exclusiveMinimum": 0 },
+        "entry_condition_note": { "type": "string" },
+        "invalidation_note": { "type": "string" },
+        "status": { "enum": ["pending", "active", "hit_tp", "hit_sl", "expired", "invalidated", "superseded", "missed_entry"] },
+        "confidence": { "enum": ["low", "medium", "high"] },
+        "created_at": { "type": "string", "format": "date-time" },
+        "expires_at": { "type": "string", "format": "date-time" },
+        "lifetime_candles": { "type": "integer", "minimum": 1 },
+        "accepts_thin_liquidity": { "type": "boolean" },
+        "chart_object": { "type": ["string", "null"] },
+        "evidence_for": { "type": "array", "items": { "type": "string" } },
+        "evidence_against": { "type": "array", "items": { "type": "string" } },
+        "supersedes": { "type": ["string", "null"] }
+      }
+    },
+    "watchItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "side", "condition_note", "status"],
+      "properties": {
+        "id": { "type": "string" },
+        "side": { "enum": ["BUY", "SELL", "UNCLEAR"] },
+        "condition_note": { "type": "string" },
+        "possible_target": { "type": ["number", "null"] },
+        "possible_invalidation": { "type": ["number", "null"] },
+        "status": { "enum": ["hypothetical", "promoted", "dropped"] },
+        "created_at": { "type": "string", "format": "date-time" }
+      }
+    },
+    "closedItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "status", "closed_at"],
+      "properties": {
+        "id": { "type": "string" },
+        "status": { "enum": ["hit_tp", "hit_sl", "expired", "invalidated", "superseded", "missed_entry"] },
+        "closed_at": { "type": "string", "format": "date-time" },
+        "realised_r": { "type": ["number", "null"] },
+        "reason_note": { "type": "string" }
+      }
+    }
+  }
+}

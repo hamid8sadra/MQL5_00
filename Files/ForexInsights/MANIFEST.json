@@ -1,0 +1,88 @@
+{
+  "manifest_version": 1,
+  "collection": "ForexInsights",
+  "generated_at": "2027-01-01T08:45:00Z",
+  "load_order": [
+    "Config/global.json",
+    "Config/timeframes.json",
+    "Config/symbols.json",
+    "Config/chart_style.json",
+    "Symbols/{SYMBOL}/profile.json",
+    "Prompts/00_system/core.md",
+    "Prompts/00_system/history_policy.md",
+    "Prompts/00_system/scheduling_policy.md",
+    "Prompts/00_system/visualization_policy.md",
+    "Prompts/00_system/output_contract.md",
+    "Prompts/00_system/degradation_policy.md",
+    "Prompts/00_system/execution_policy.md",
+    "Prompts/20_tasks/full_cycle.md",
+    "Prompts/20_tasks/trigger_check.md",
+    "Symbols/{SYMBOL}/State/current.json",
+    "Symbols/{SYMBOL}/State/opportunities.json",
+    "Symbols/{SYMBOL}/State/triggers.json",
+    "Symbols/{SYMBOL}/State/chart_objects.json",
+    "Symbols/{SYMBOL}/Journal/{YYYY-MM}.jsonl"
+  ],
+  "files": [
+    { "path": "README.md", "role": "readme", "version": "1.0.0", "mutable": false },
+    { "path": "CHANGELOG.md", "role": "changelog", "version": "1.0.0", "mutable": false },
+    { "path": "MANIFEST.json", "role": "manifest", "version": "1.0.0", "mutable": false },
+
+    { "path": "Prompts/00_system/core.md", "role": "prompt", "version": "core/1.0.0", "mutable": false },
+    { "path": "Prompts/00_system/history_policy.md", "role": "prompt", "version": "history_policy/1.0.0", "mutable": false },
+    { "path": "Prompts/00_system/scheduling_policy.md", "role": "prompt", "version": "scheduling_policy/1.0.0", "mutable": false },
+    { "path": "Prompts/00_system/visualization_policy.md", "role": "prompt", "version": "visualization_policy/1.0.0", "mutable": false },
+    { "path": "Prompts/00_system/output_contract.md", "role": "prompt", "version": "output_contract/1.0.0", "mutable": false },
+    { "path": "Prompts/00_system/degradation_policy.md", "role": "prompt", "version": "degradation_policy/1.0.0", "mutable": false },
+    { "path": "Prompts/00_system/execution_policy.md", "role": "prompt", "version": "execution_policy/1.0.0", "mutable": false },
+
+    { "path": "Prompts/10_modules/context_timeframe.md", "role": "prompt", "version": "context_timeframe/1.0.0", "mutable": false, "notes": "generic: {SYMBOL}, {CONTEXT_TF}" },
+    { "path": "Prompts/10_modules/execution_timeframe.md", "role": "prompt", "version": "execution_timeframe/1.0.0", "mutable": false, "notes": "generic: {SYMBOL}, {EXECUTION_TF}, {LIFETIME_CANDLES}, {MIN_RR}" },
+    { "path": "Prompts/10_modules/news_intelligence.md", "role": "prompt", "version": "news_intelligence/1.0.0", "mutable": false, "notes": "cross-cutting, not a timeframe" },
+    { "path": "Prompts/10_modules/position_review.md", "role": "prompt", "version": "position_review/1.0.0", "mutable": false },
+
+    { "path": "Prompts/20_tasks/full_cycle.md", "role": "prompt", "version": "full_cycle/1.0.0", "mutable": false },
+    { "path": "Prompts/20_tasks/trigger_check.md", "role": "prompt", "version": "trigger_check/1.0.0", "mutable": false },
+
+    { "path": "Prompts/30_templates/report_context.md", "role": "template", "version": "report_context/1.0.0", "mutable": false },
+    { "path": "Prompts/30_templates/report_news.md", "role": "template", "version": "report_news/1.0.0", "mutable": false },
+    { "path": "Prompts/30_templates/report_trading.md", "role": "template", "version": "report_trading/1.0.0", "mutable": false },
+
+    { "path": "Config/global.json", "role": "config", "version": "1.0.0", "mutable": false },
+    { "path": "Config/timeframes.json", "role": "config", "version": "1.0.0", "mutable": false },
+    { "path": "Config/symbols.json", "role": "config", "version": "1.0.0", "mutable": false },
+    { "path": "Config/chart_style.json", "role": "config", "version": "1.0.0", "mutable": false },
+
+    { "path": "Schemas/state.schema.json", "role": "schema", "version": "1.0.0", "mutable": false },
+    { "path": "Schemas/opportunity.schema.json", "role": "schema", "version": "1.0.0", "mutable": false },
+    { "path": "Schemas/trigger.schema.json", "role": "schema", "version": "1.0.0", "mutable": false },
+    { "path": "Schemas/record.schema.json", "role": "schema", "version": "1.0.0", "mutable": false },
+    { "path": "Schemas/chart_objects.schema.json", "role": "schema", "version": "1.0.0", "mutable": false },
+    { "path": "Schemas/manifest.schema.json", "role": "schema", "version": "1.0.0", "mutable": false },
+
+    { "path": "Symbols/XAUUSD/profile.json", "role": "config", "version": "1.0.0", "mutable": false, "notes": "symbol instance: digits, sessions, timeframes, news drivers" },
+    { "path": "Symbols/XAUUSD/State/current.json", "role": "state", "version": "1.0.0", "mutable": true },
+    { "path": "Symbols/XAUUSD/State/opportunities.json", "role": "state", "version": "1.0.0", "mutable": true },
+    { "path": "Symbols/XAUUSD/State/triggers.json", "role": "state", "version": "1.0.0", "mutable": true },
+    { "path": "Symbols/XAUUSD/State/chart_objects.json", "role": "state", "version": "1.0.0", "mutable": true },
+    { "path": "Symbols/XAUUSD/Journal/README.md", "role": "readme", "version": "1.0.0", "mutable": false },
+    { "path": "Symbols/XAUUSD/Reports/README.md", "role": "readme", "version": "1.0.0", "mutable": false },
+
+    { "path": "Shared/README.md", "role": "readme", "version": "1.0.0", "mutable": false },
+    { "path": "Shared/news_cache/README.md", "role": "readme", "version": "1.0.0", "mutable": false },
+    { "path": "Shared/calendar_cache/README.md", "role": "readme", "version": "1.0.0", "mutable": false }
+  ],
+  "scalability": {
+    "add_symbol": [
+      "add entry to Config/symbols.json",
+      "create Symbols/<CODE>/profile.json from Symbols/XAUUSD/profile.json",
+      "create empty State/{current,opportunities,triggers,chart_objects}.json from Schemas/",
+      "no prompt edits required"
+    ],
+    "add_timeframe": [
+      "add token to Config/timeframes.json roles and minutes",
+      "set context_timeframe or execution_timeframe in Symbols/<CODE>/profile.json",
+      "no prompt edits required"
+    ]
+  }
+}

@@ -1,0 +1,64 @@
+{
+  "schema_version": 1,
+  "description": "Global tunables. Single source of truth for values that were previously duplicated across prompts.",
+  "time": {
+    "storage_timezone": "UTC",
+    "display_timezone": "Asia/Tehran",
+    "timestamp_format": "ISO8601-UTC-Z",
+    "filename_timestamp_format": "YYYY-MM-DDTHHMMSSZ"
+  },
+  "analysis": {
+    "candle_lifetime": 25,
+    "lifetime_unit": "execution_candles",
+    "min_risk_reward": 2.0,
+    "preferred_risk_reward": 2.0,
+    "min_confidence_to_visualize": "medium",
+    "max_active_opportunities": 3,
+    "use_closed_candles_only": true,
+    "require_contradicting_evidence": true,
+    "min_bars_required": 200
+  },
+  "news": {
+    "lookback_days": 7,
+    "lookahead_days": 14,
+    "max_items": 100,
+    "dedupe_key": "url",
+    "treat_forecast_articles_as": "commentary",
+    "elevated_risk_window_minutes": 60
+  },
+  "risk": {
+    "max_risk_per_trade_pct": 0.5,
+    "max_concurrent_risk_pct": 1.5,
+    "max_open_positions": 2,
+    "require_stop_loss": true,
+    "block_new_trades_when_positions_unknown": true
+  },
+  "chart": {
+    "owner_prefix": "FI",
+    "max_owned_objects": 20,
+    "archive_invalidated_visuals": true
+  },
+  "liquidity": {
+    "treat_holiday_sessions_as": "thin",
+    "min_session_liquidity": "render_none",
+    "gap_risk_warning": true
+  },
+  "execution": {
+    "mode": "analysis_only",
+    "allow_order_placement": false,
+    "requires_authorization_ref": true
+  },
+  "retention": {
+    "journal_months_online": 12,
+    "compress_after_months": 12,
+    "reports_days_online": 180,
+    "state_snapshots_kept": 30,
+    "news_cache_days_online": 90
+  },
+  "degradation": {
+    "data_status_enum": ["ok", "partial", "uninitialized", "unavailable"],
+    "block_on_missing_positions": true,
+    "block_on_missing_calendar": false,
+    "block_on_missing_history": true
+  }
+}

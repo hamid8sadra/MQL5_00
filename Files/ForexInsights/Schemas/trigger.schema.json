@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ForexInsights/Schemas/trigger.schema.json",
+  "title": "Review trigger store",
+  "schema_version": 1,
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "symbol", "updated_at", "next_trigger_seq", "triggers"],
+  "properties": {
+    "schema_version": { "type": "integer", "const": 1 },
+    "symbol": { "type": "string" },
+    "updated_at": { "type": ["string", "null"], "format": "date-time" },
+    "next_trigger_seq": { "type": "integer", "minimum": 1 },
+    "triggers": { "type": "array", "items": { "$ref": "#/$defs/trigger" } }
+  },
+  "$defs": {
+    "trigger": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "symbol", "type", "status", "created_at", "expires_at", "source_record_id"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[A-Z0-9._-]+-TRG-[0-9]{4,}$" },
+        "symbol": { "type": "string" },
+        "type": {
+          "enum": [
+            "datetime", "price_cross_close", "price_touch", "candle_count",
+            "news_event", "position_change", "structure_break", "manual"
+          ]
+        },
+        "timeframe": { "type": ["string", "null"] },
+        "level": { "type": ["number", "null"] },
+        "direction": { "enum": ["above", "below", null] },
+        "tolerance_points": { "type": ["number", "null"] },
+        "at_utc": { "type": ["string", "null"], "format": "date-time" },
+        "count": { "type": ["integer", "null"], "minimum": 1 },
+        "event_id": { "type": ["string", "null"] },
+        "window_minutes": { "type": ["integer", "null"], "minimum": 0 },
+        "status": { "enum": ["pending", "fired", "expired", "cancelled", "superseded"] },
+        "created_at": { "type": "string", "format": "date-time" },
+        "expires_at": { "type": "string", "format": "date-time" },
+        "fired_at": { "type": ["string", "null"], "format": "date-time" },
+        "consumed_by_record_id": { "type": ["string", "null"] },
+        "source_record_id": { "type": "string" },
+        "note": { "type": "string" }
+      },
+      "allOf": [
+        { "if": { "properties": { "type": { "const": "datetime" } } },
+          "then": { "required": ["at_utc"] } },
+        { "if": { "properties": { "type": { "const": "price_cross_close" } } },
+          "then": { "required": ["level", "direction", "timeframe"] } },
+        { "if": { "properties": { "type": { "const": "price_touch" } } },
+          "then": { "required": ["level"] } },
+        { "if": { "properties": { "type": { "const": "candle_count" } } },
+          "then": { "required": ["count", "timeframe"] } },
+        { "if": { "properties": { "type": { "const": "news_event" } } },
+          "then": { "required": ["at_utc", "window_minutes"] } },
+        { "if": { "properties": { "type": { "const": "structure_break" } } },
+          "then": { "required": ["level", "direction", "timeframe"] } }
+      ]
+    }
+  }
+}

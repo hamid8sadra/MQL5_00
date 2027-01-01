@@ -1,0 +1,176 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ForexInsights/Schemas/state.schema.json",
+  "title": "Symbol current state snapshot",
+  "schema_version": 1,
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "symbol", "updated_at", "data_status", "context", "news", "execution"],
+  "properties": {
+    "schema_version": { "type": "integer", "const": 1 },
+    "symbol": { "type": "string", "minLength": 3 },
+    "updated_at": { "type": ["string", "null"], "format": "date-time" },
+    "data_status": { "enum": ["ok", "partial", "uninitialized", "unavailable"] },
+    "context": { "$ref": "#/$defs/context" },
+    "news": { "$ref": "#/$defs/news" },
+    "execution": { "$ref": "#/$defs/execution" },
+    "position_review": { "$ref": "#/$defs/positionReview" }
+  },
+  "$defs": {
+    "level": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["price"],
+      "properties": {
+        "price": { "type": "number" },
+        "date": { "type": ["string", "null"], "format": "date" },
+        "basis_note": { "type": "string" }
+      }
+    },
+    "zone": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["low", "high", "basis_note"],
+      "properties": {
+        "low": { "type": "number" },
+        "high": { "type": "number" },
+        "basis_note": { "type": "string" }
+      }
+    },
+    "confidence": { "enum": ["low", "medium", "high", "unknown"] },
+    "context": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["timeframe", "as_of", "direction", "regime", "confidence"],
+      "properties": {
+        "timeframe": { "type": "string" },
+        "as_of": { "type": ["string", "null"], "format": "date-time" },
+        "direction": { "enum": ["bullish", "bearish", "range", "unknown"] },
+        "regime": { "enum": ["trend", "range", "breakout", "transition", "unknown"] },
+        "zones": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "support": { "type": "array", "maxItems": 4, "items": { "$ref": "#/$defs/zone" } },
+            "resistance": { "type": "array", "maxItems": 4, "items": { "$ref": "#/$defs/zone" } }
+          }
+        },
+        "swings": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "high": { "$ref": "#/$defs/level" },
+            "low": { "$ref": "#/$defs/level" }
+          }
+        },
+        "volatility": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["level"],
+          "properties": {
+            "level": { "enum": ["low", "normal", "elevated", "extreme", "unknown"] },
+            "range_quote": { "type": ["number", "null"] },
+            "range_points": { "type": ["number", "null"] }
+          }
+        },
+        "invalidation": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "bullish_break": { "type": ["number", "null"] },
+            "bearish_break": { "type": ["number", "null"] }
+          }
+        },
+        "evidence_for": { "type": "array", "items": { "type": "string" } },
+        "evidence_against": { "type": "array", "items": { "type": "string" } },
+        "confidence": { "$ref": "#/$defs/confidence" },
+        "last_record_id": { "type": ["string", "null"] }
+      }
+    },
+    "news": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["as_of", "calendar_status", "themes", "risk_windows"],
+      "properties": {
+        "as_of": { "type": ["string", "null"], "format": "date-time" },
+        "calendar_status": { "enum": ["ok", "unavailable", "unknown"] },
+        "window": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "days_back": { "type": "integer", "minimum": 1 },
+            "days_forward": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "themes": { "type": "array", "items": { "type": "string" } },
+        "risk_windows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["start_utc", "end_utc", "importance"],
+            "properties": {
+              "start_utc": { "type": "string", "format": "date-time" },
+              "end_utc": { "type": "string", "format": "date-time" },
+              "event_id": { "type": ["string", "null"] },
+              "importance": { "enum": ["low", "medium", "high"] }
+            }
+          }
+        },
+        "net_bias": { "enum": ["bullish", "bearish", "neutral", "unclear", "unknown"] },
+        "evidence": { "type": "array", "items": { "type": "string" } },
+        "last_record_id": { "type": ["string", "null"] }
+      }
+    },
+    "execution": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["timeframe", "as_of", "bias", "execution_decision"],
+      "properties": {
+        "timeframe": { "type": "string" },
+        "as_of": { "type": ["string", "null"], "format": "date-time" },
+        "last_closed_bar_at": { "type": ["string", "null"], "format": "date-time" },
+        "last_closed_bar_close": { "type": ["number", "null"] },
+        "bias": { "enum": ["bullish", "bearish", "neutral", "unknown"] },
+        "no_trade_reasons": { "type": "array", "items": { "type": "string" } },
+        "positions_snapshot": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["source", "count", "items"],
+          "properties": {
+            "source": { "enum": ["account", "unavailable"] },
+            "count": { "type": ["integer", "null"], "minimum": 0 },
+            "items": { "type": "array", "items": { "type": "object" } }
+          }
+        },
+        "execution_decision": { "enum": ["none", "analyse_only", "order_prepared", "order_sent"] },
+        "confidence": { "$ref": "#/$defs/confidence" },
+        "last_record_id": { "type": ["string", "null"] }
+      }
+    },
+    "positionReview": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["as_of", "items"],
+      "properties": {
+        "as_of": { "type": ["string", "null"], "format": "date-time" },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["ticket_or_opportunity_id", "verdict", "reason"],
+            "properties": {
+              "ticket_or_opportunity_id": { "type": "string" },
+              "verdict": { "enum": ["hold", "tighten_stop", "take_partial", "close_invalidated", "close_expired", "unmanaged"] },
+              "reason": { "type": "string" },
+              "recommended_action": { "type": ["string", "null"] },
+              "requires_authorization": { "type": "boolean" }
+            }
+          }
+        },
+        "last_record_id": { "type": ["string", "null"] }
+      }
+    }
+  }
+}
