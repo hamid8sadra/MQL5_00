@@ -41,9 +41,17 @@ desktop.ini
 #  Runtime data sandbox (MQL5\Files)
 #  Everything produced at run time by EAs, indicators and scripts.
 # ---------------------------------------------------------------------
-Files/
+# Runtime data sandbox
+Files/*
+
+# Keep ForexInsights
+!Files/ForexInsights/
+!Files/ForexInsights/**
+
+# Keep source files elsewhere in Files
 !Files/**/*.mq5
 !Files/**/*.mqh
+
 !Files/Temp/.gitkeep
 
 # ---------------------------------------------------------------------
